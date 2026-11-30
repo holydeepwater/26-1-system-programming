@@ -2,3 +2,5 @@ stockserver
 stockclient
 multiclient
 *.o
+state.txt
+state.tmp

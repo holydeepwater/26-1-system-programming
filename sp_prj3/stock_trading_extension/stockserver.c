@@ -22,9 +22,11 @@ typedef struct node{
 
 node *root = NULL;
 
+static pthread_mutex_t state_lock = PTHREAD_MUTEX_INITIALIZER;
+
 void stock_handle(int connfd);
 void show_stock(node *cur, char *res);
-void sigint_handler(int sig);
+//void sigint_handler(int sig);
 
 node *insert_node(node *root, int id, int left_stock, int price){
     if (root == NULL){
@@ -101,6 +103,88 @@ int update_stock(void){ //stock.txt에 최신 재고 저장
     fclose(fd);
     return 0;
 }
+
+
+int save_state(void)
+{
+    FILE *fp = fopen("state.tmp", "w");
+
+    if (fp == NULL) {
+        perror("state.tmp");
+        return 0;
+    }
+
+    fprintf(fp, "STOCKS\n");
+
+    save_stock(root, fp);
+
+    fprintf(fp, "END_STOCKS\n");
+
+    int success = save_accounts(fp);
+
+    if (fflush(fp) != 0)
+        success = 0;
+
+    if (fsync(fileno(fp)) != 0)
+        success = 0;
+
+    if (fclose(fp) != 0)
+        success = 0;
+
+    if (!success) {
+        remove("state.tmp");
+        return 0;
+    }
+
+    if (rename("state.tmp", "state.txt") != 0) {
+        perror("rename");
+        return 0;
+    }
+
+    return 1;
+}
+
+
+int load_state(void)
+{
+    FILE *fp = fopen("state.txt", "r");
+
+    if (fp == NULL)
+        return errno == ENOENT ? 0 : -1;
+
+    char line[MAXLINE];
+    int id, quantity, price;
+    char extra;
+    int success = 0;
+
+    if (fgets(line, sizeof(line), fp) == NULL ||
+        strcmp(line, "STOCKS\n") != 0)
+        goto done;
+
+    while (fgets(line, sizeof(line), fp) != NULL) {
+
+        if (strcmp(line, "END_STOCKS\n") == 0) {
+            success = load_accounts(fp);
+            break;
+        }
+
+        if (sscanf(line, "%d %d %d %c",
+                   &id, &quantity, &price, &extra) != 3)
+            break;
+
+        if (id <= 0 || quantity < 0 || price <= 0 ||
+            find_node(root, id) != NULL)
+            break;
+
+        root = insert_node(root, id, quantity, price);
+    }
+
+done:
+    fclose(fp);
+
+    return success ? 1 : -1;
+}
+
 
 void show_stock(node *cur, char *res){
     char line[MAXLINE];
@@ -300,7 +384,9 @@ void stock_handle(int connfd)
             Rio_writen(connfd, res, MAXLINE);
             break;
         }
-
+        
+        pthread_mutex_lock(&state_lock);
+        
         // 명령어 분리
         char *saveptr;
         char *cmd = strtok_r(buf, " \t\r\n", &saveptr);
@@ -314,6 +400,7 @@ void stock_handle(int connfd)
 
         // 연결 종료
         else if (strcmp(cmd, "exit") == 0 && !arg1) {
+            pthread_mutex_unlock(&state_lock);
             break;
         }
 
@@ -466,43 +553,98 @@ void stock_handle(int connfd)
             strcpy(res, "[ERROR] Invalid command\n");
         }
 
+        pthread_mutex_unlock(&state_lock);
         Rio_writen(connfd, res, MAXLINE);
     }
 }
 
-void sigint_handler(int sig) {
-    update_stock();
-    exit(0);
+
+void *shutdown_thread(void *arg)
+{
+    sigset_t signals;
+    int sig;
+
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGINT);
+
+    if (sigwait(&signals, &sig) != 0)
+        return NULL;
+
+    pthread_mutex_lock(&state_lock);
+
+    if (save_state()) {
+        fprintf(stderr, "\nServer state saved.\n");
+        _exit(0);
+    }
+
+    fprintf(stderr, "\nFailed to save server state.\n");
+
+    _exit(1);
+
+    return NULL;
 }
 
-int main(int argc, char **argv)  //인자 개수, 문자열 배열
-{  
-    Signal(SIGINT, sigint_handler);
 
+
+int main(int argc, char **argv)
+{
     int listenfd, connfd;
     socklen_t clientlen;
     struct sockaddr_storage clientaddr;
-    pthread_t tid; //thread id 저장할 변수
 
-    if (argc != 2) { //인자 개수 체크
-	    fprintf(stderr, "usage: %s <port>\n", argv[0]);
-	    exit(0);
+    pthread_t tid;
+    pthread_t shutdown_tid;
+
+    if (argc != 2) {
+        fprintf(stderr, "usage: %s <port>\n", argv[0]);
+        exit(1);
     }
 
-    read_stock();
-    //printf("stock loaded\n");
+    // SIGINT를 별도 종료 스레드에서 처리
+    sigset_t signals;
+
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGINT);
+
+    if (pthread_sigmask(SIG_BLOCK, &signals, NULL) != 0)
+        exit(1);
+
+    // 저장된 데이터 복구
+    int result = load_state();
+
+    if (result == 0) {
+        read_stock();
+        printf("Initial stock data loaded.\n");
+    }
+    else if (result == 1) {
+        printf("Server state restored.\n");
+    }
+    else {
+        fprintf(stderr, "Failed to load server state.\n");
+        exit(1);
+    }
 
     listenfd = Open_listenfd(argv[1]);
+
     sbuf_init(&sbuf, SBUFSIZE);
 
-    for(int i = 0; i<NTHREADS; i++){
+    // 종료 관리 스레드 생성
+    Pthread_create(&shutdown_tid, NULL,
+                   shutdown_thread, NULL);
+
+    // 거래 처리 스레드 생성
+    for (int i = 0; i < NTHREADS; i++) {
         Pthread_create(&tid, NULL, thread, NULL);
     }
-    
-    while(1){
+
+    while (1) {
         clientlen = sizeof(struct sockaddr_storage);
-        connfd = Accept(listenfd, (SA *)&clientaddr, &clientlen);
+
+        connfd = Accept(listenfd,
+                        (SA *)&clientaddr,
+                        &clientlen);
+
         sbuf_insert(&sbuf, connfd);
     }
-
 }
+

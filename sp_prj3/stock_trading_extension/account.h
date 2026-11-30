@@ -4,6 +4,7 @@
 #define ACCOUNT_H
 
 #include <pthread.h>
+#include <stdio.h>
 
 #define MAX_USERS 100
 #define MAX_HOLDINGS 100
@@ -34,5 +35,8 @@ int withdraw(Account *account, long long amount);
 
 // 보유 종목 검색
 Holding *find_holding(Account *account, int stock_id);
+
+int save_accounts(FILE *fp);
+int load_accounts(FILE *fp);
 
 #endif

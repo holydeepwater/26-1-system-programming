@@ -133,3 +133,85 @@ Holding *find_holding(Account *account, int stock_id)
 
     return NULL;
 }
+
+
+int save_accounts(FILE *fp)
+{
+    fprintf(fp, "ACCOUNTS\n");
+
+    for (int i = 0; i < account_count; i++) {
+        Account *a = &accounts[i];
+
+        fprintf(fp, "USER %s %lld %d\n",
+                a->username,
+                a->cash,
+                a->holding_count);
+
+        for (int j = 0; j < a->holding_count; j++) {
+            fprintf(fp, "%d %d\n",
+                    a->holdings[j].stock_id,
+                    a->holdings[j].quantity);
+        }
+    }
+
+    fprintf(fp, "END_ACCOUNTS\n");
+
+    return ferror(fp) ? 0 : 1;
+}
+
+
+int load_accounts(FILE *fp)
+{
+    char type[32];
+    char username[MAX_USERNAME];
+
+    long long cash;
+    int count;
+
+    if (fscanf(fp, "%31s", type) != 1 ||
+        strcmp(type, "ACCOUNTS") != 0)
+        return 0;
+
+    while (fscanf(fp, "%31s", type) == 1) {
+
+        if (strcmp(type, "END_ACCOUNTS") == 0)
+            return 1;
+
+        if (strcmp(type, "USER") != 0)
+            return 0;
+
+        if (fscanf(fp, "%31s %lld %d",
+                   username, &cash, &count) != 3)
+            return 0;
+
+        if (cash < 0 || count < 0 ||
+            count > MAX_HOLDINGS)
+            return 0;
+
+        Account *a = create_account(username);
+
+        if (a == NULL)
+            return 0;
+
+        a->cash = cash;
+
+        for (int i = 0; i < count; i++) {
+
+            int id, quantity;
+
+            if (fscanf(fp, "%d %d",
+                       &id, &quantity) != 2)
+                return 0;
+
+            if (id <= 0 || quantity < 0 ||
+                find_holding(a, id) != NULL)
+                return 0;
+
+            a->holdings[i].stock_id = id;
+            a->holdings[i].quantity = quantity;
+            a->holding_count++;
+        }
+    }
+
+    return 0;
+}
