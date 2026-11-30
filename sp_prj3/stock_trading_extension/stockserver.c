@@ -1,4 +1,4 @@
-
+#include <limits.h>
 #include "csapp.h"
 #include <pthread.h>
 
@@ -173,66 +173,91 @@ void *thread(void *vargp){
     return NULL;
 }
 
+
 void stock_handle(int connfd){
-    int n, id, amount;
+    int id, amount;
     char buf[MAXLINE], res[MAXLINE];
+    char command[MAXLINE], extra;
     rio_t rio;
     node *target;
 
     Rio_readinitb(&rio, connfd);
 
-    while((n = Rio_readlineb(&rio, buf, MAXLINE)) != 0){
-        memset(res, 0, MAXLINE);
+    while (Rio_readlineb(&rio, buf, MAXLINE) > 0) {
 
-        if(!strncmp(buf, "show", 4)) {
+        memset(res, 0, sizeof(res));
+
+        // Remove newline characters
+        buf[strcspn(buf, "\r\n")] = '\0';
+
+        // Show all stocks
+        if (strcmp(buf, "show") == 0) {
             show_stock(root, res);
-            Rio_writen(connfd, res, MAXLINE);
         }
 
-        else if(!strncmp(buf, "buy", 3)) {
-            sscanf(buf, "buy %d %d", &id, &amount);
-
-            target = find_node(root, id);
-
-            if(target != NULL){
-                P(&target->w);
-
-                if(target->left_stock >= amount){
-                    target->left_stock -= amount;
-                    strcpy(res, "[buy] success\n");
-                }
-
-                else{
-                    strcpy(res, "Not enough left stocks\n");
-                }
-
-                V(&target->w);
-            }
-
-            Rio_writen(connfd, res, MAXLINE);
-        }
-
-        else if(!strncmp(buf, "sell", 4)){
-            sscanf(buf, "sell %d %d", &id, &amount);
-
-            target = find_node(root, id);
-
-            if(target != NULL){
-                P(&target->w);
-
-                target->left_stock += amount;
-                strcpy(res, "[sell] success\n");
-
-                V(&target->w);
-            }
-            Rio_writen(connfd, res, MAXLINE);
-        }
-        else if(!strncmp(buf, "exit", 4)){
+        // Disconnect
+        else if (strcmp(buf, "exit") == 0) {
             break;
         }
-    }
 
+        // Validate command format
+        else if (sscanf(buf, "%8191s %d %d %c",
+                        command, &id, &amount, &extra) != 3) {
+            strcpy(res, "[ERROR] Invalid command format\n");
+        }
+
+        // Validate stock ID and quantity
+        else if (id <= 0 || amount <= 0) {
+            strcpy(res, "[ERROR] ID and quantity must be positive\n");
+        }
+
+        // Validate command type
+        else if (strcmp(command, "buy") != 0 &&
+                 strcmp(command, "sell") != 0) {
+            strcpy(res, "[ERROR] Unknown command\n");
+        }
+
+        // Find stock
+        else if ((target = find_node(root, id)) == NULL) {
+            strcpy(res, "[ERROR] Stock not found\n");
+        }
+
+        // Buy
+        else if (strcmp(command, "buy") == 0) {
+
+            P(&target->w);
+
+            if (target->left_stock >= amount) {
+                target->left_stock -= amount;
+                strcpy(res, "[buy] success\n");
+            }
+            else {
+                strcpy(res, "Not enough left stocks\n");
+            }
+
+            V(&target->w);
+        }
+
+        // Sell
+        else if (strcmp(command, "sell") == 0) {
+
+            P(&target->w);
+
+            if (amount > INT_MAX - target->left_stock) {
+                strcpy(res, "[ERROR] Stock quantity overflow\n");
+            }
+            else {
+                target->left_stock += amount;
+                strcpy(res, "[sell] success\n");
+            }
+
+            V(&target->w);
+        }
+
+        Rio_writen(connfd, res, MAXLINE);
+    }
 }
+
 
 void sigint_handler(int sig){ 
     //SIGINT 시그널 받으면 stock.txt에 최신 재고 저장하고 종료
