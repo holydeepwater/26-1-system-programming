@@ -21,10 +21,22 @@ int main(int argc, char **argv)
     Rio_readinitb(&rio, clientfd);
 
     while (Fgets(buf, MAXLINE, stdin) != NULL) {
-	Rio_writen(clientfd, buf, strlen(buf));
-	Rio_readlineb(&rio, buf, MAXLINE);
-	Fputs(buf, stdout);
+    Rio_writen(clientfd, buf, strlen(buf));
+
+    if (strcmp(buf, "exit\n") == 0 || strcmp(buf, "exit\r\n") == 0) {
+        break;
     }
+
+    memset(buf, 0, sizeof(buf));
+
+    if (Rio_readnb(&rio, buf, MAXLINE) <= 0)
+        break;
+
+    buf[MAXLINE - 1] = '\0';
+    Fputs(buf, stdout);
+}
+
+    
     Close(clientfd); //line:netp:echoclient:close
     exit(0);
 }

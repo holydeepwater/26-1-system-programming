@@ -1,0 +1,4 @@
+stockserver
+stockclient
+multiclient
+*.o
