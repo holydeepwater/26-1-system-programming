@@ -1,6 +1,10 @@
-#include <limits.h>
+
 #include "csapp.h"
+#include "account.h"
+
+#include <limits.h>
 #include <pthread.h>
+#include <errno.h>
 
 #define NTHREADS 8
 #define SBUFSIZE 32
@@ -174,12 +178,115 @@ void *thread(void *vargp){
 }
 
 
-void stock_handle(int connfd){
-    int id, amount;
+void buy_stock(Account *account, node *target,
+               int amount, char *res)
+{
+    pthread_mutex_lock(&account->lock);
+    P(&target->w);
+
+    long long cost = (long long)target->price * amount;
+
+    Holding *holding = find_holding(account, target->id);
+
+    if (target->left_stock < amount) {
+        strcpy(res, "Not enough left stocks\n");
+    }
+    else if (account->cash < cost) {
+        strcpy(res, "[ERROR] Insufficient cash\n");
+    }
+    else if (holding != NULL &&
+             amount > INT_MAX - holding->quantity) {
+        strcpy(res, "[ERROR] Holding quantity overflow\n");
+    }
+    else if (holding == NULL &&
+             account->holding_count >= MAX_HOLDINGS) {
+        strcpy(res, "[ERROR] Holding limit reached\n");
+    }
+    else {
+        if (holding == NULL) {
+            holding = &account->holdings[account->holding_count++];
+            holding->stock_id = target->id;
+            holding->quantity = 0;
+        }
+
+        target->left_stock -= amount;
+        account->cash -= cost;
+        holding->quantity += amount;
+
+        strcpy(res, "[buy] success\n");
+    }
+
+    V(&target->w);
+    pthread_mutex_unlock(&account->lock);
+}
+
+
+void sell_stock(Account *account, node *target,
+                int amount, char *res)
+{
+    pthread_mutex_lock(&account->lock);
+    P(&target->w);
+
+    long long revenue = (long long)target->price * amount;
+
+    Holding *holding = find_holding(account, target->id);
+
+    if (holding == NULL || holding->quantity < amount) {
+        strcpy(res, "[ERROR] Insufficient holdings\n");
+    }
+    else if (amount > INT_MAX - target->left_stock) {
+        strcpy(res, "[ERROR] Stock quantity overflow\n");
+    }
+    else if (revenue > LLONG_MAX - account->cash) {
+        strcpy(res, "[ERROR] Cash overflow\n");
+    }
+    else {
+        target->left_stock += amount;
+        account->cash += revenue;
+        holding->quantity -= amount;
+
+        strcpy(res, "[sell] success\n");
+    }
+
+    V(&target->w);
+    pthread_mutex_unlock(&account->lock);
+}
+
+
+
+int parse_positive(const char *str, long long *value)
+{
+    char *end;
+
+    if (str == NULL || *str == '\0')
+        return 0;
+
+    for (const char *p = str; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9')
+            return 0;
+    }
+
+    errno = 0;
+    long long result = strtoll(str, &end, 10);
+
+    if (errno == ERANGE || *end != '\0' || result <= 0)
+        return 0;
+
+    *value = result;
+
+    return 1;
+}
+
+
+
+
+void stock_handle(int connfd)
+{
     char buf[MAXLINE], res[MAXLINE];
-    char command[MAXLINE], extra;
     rio_t rio;
-    node *target;
+
+    // 현재 클라이언트가 접속한 계좌
+    Account *current = NULL;
 
     Rio_readinitb(&rio, connfd);
 
@@ -187,80 +294,183 @@ void stock_handle(int connfd){
 
         memset(res, 0, sizeof(res));
 
-        // Remove newline characters
-        buf[strcspn(buf, "\r\n")] = '\0';
-
-        // Show all stocks
-        if (strcmp(buf, "show") == 0) {
-            show_stock(root, res);
-        }
-
-        // Disconnect
-        else if (strcmp(buf, "exit") == 0) {
+        // 너무 긴 명령어는 연결 종료
+        if (strchr(buf, '\n') == NULL) {
+            strcpy(res, "[ERROR] Command too long\n");
+            Rio_writen(connfd, res, MAXLINE);
             break;
         }
 
-        // Validate command format
-        else if (sscanf(buf, "%8191s %d %d %c",
-                        command, &id, &amount, &extra) != 3) {
-            strcpy(res, "[ERROR] Invalid command format\n");
+        // 명령어 분리
+        char *saveptr;
+        char *cmd = strtok_r(buf, " \t\r\n", &saveptr);
+        char *arg1 = strtok_r(NULL, " \t\r\n", &saveptr);
+        char *arg2 = strtok_r(NULL, " \t\r\n", &saveptr);
+        char *arg3 = strtok_r(NULL, " \t\r\n", &saveptr);
+
+        if (cmd == NULL) {
+            strcpy(res, "[ERROR] Empty command\n");
         }
 
-        // Validate stock ID and quantity
-        else if (id <= 0 || amount <= 0) {
-            strcpy(res, "[ERROR] ID and quantity must be positive\n");
+        // 연결 종료
+        else if (strcmp(cmd, "exit") == 0 && !arg1) {
+            break;
         }
 
-        // Validate command type
-        else if (strcmp(command, "buy") != 0 &&
-                 strcmp(command, "sell") != 0) {
-            strcpy(res, "[ERROR] Unknown command\n");
+        // 전체 종목 조회
+        else if (strcmp(cmd, "show") == 0 && !arg1) {
+            show_stock(root, res);
         }
 
-        // Find stock
-        else if ((target = find_node(root, id)) == NULL) {
-            strcpy(res, "[ERROR] Stock not found\n");
+        // 계좌 생성
+        else if (strcmp(cmd, "register") == 0 &&
+                 arg1 && !arg2) {
+
+            if (create_account(arg1) != NULL)
+                strcpy(res, "[register] success\n");
+            else
+                strcpy(res, "[ERROR] Registration failed\n");
         }
 
-        // Buy
-        else if (strcmp(command, "buy") == 0) {
+        // 로그인
+        else if (strcmp(cmd, "login") == 0 &&
+                 arg1 && !arg2) {
 
-            P(&target->w);
+            Account *account = find_account(arg1);
 
-            if (target->left_stock >= amount) {
-                target->left_stock -= amount;
-                strcpy(res, "[buy] success\n");
+            if (account != NULL) {
+                current = account;
+                strcpy(res, "[login] success\n");
             }
             else {
-                strcpy(res, "Not enough left stocks\n");
+                strcpy(res, "[ERROR] Account not found\n");
             }
-
-            V(&target->w);
         }
 
-        // Sell
-        else if (strcmp(command, "sell") == 0) {
+        // 로그아웃
+        else if (strcmp(cmd, "logout") == 0 && !arg1) {
+            current = NULL;
+            strcpy(res, "[logout] success\n");
+        }
 
-            P(&target->w);
+        // 로그인 여부 확인
+        else if (current == NULL) {
+            strcpy(res, "[ERROR] Login required\n");
+        }
 
-            if (amount > INT_MAX - target->left_stock) {
-                strcpy(res, "[ERROR] Stock quantity overflow\n");
+        // 예수금 조회
+        else if (strcmp(cmd, "balance") == 0 && !arg1) {
+
+            pthread_mutex_lock(&current->lock);
+
+            snprintf(res, sizeof(res),
+                     "Cash: %lld\n", current->cash);
+
+            pthread_mutex_unlock(&current->lock);
+        }
+
+        // 입금
+        else if (strcmp(cmd, "deposit") == 0 &&
+                 arg1 && !arg2) {
+
+            long long amount;
+
+            if (!parse_positive(arg1, &amount))
+                strcpy(res, "[ERROR] Invalid amount\n");
+            else if (deposit(current, amount))
+                strcpy(res, "[deposit] success\n");
+            else
+                strcpy(res, "[ERROR] Deposit failed\n");
+        }
+
+        // 출금
+        else if (strcmp(cmd, "withdraw") == 0 &&
+                 arg1 && !arg2) {
+
+            long long amount;
+
+            if (!parse_positive(arg1, &amount))
+                strcpy(res, "[ERROR] Invalid amount\n");
+            else if (withdraw(current, amount))
+                strcpy(res, "[withdraw] success\n");
+            else
+                strcpy(res, "[ERROR] Insufficient cash\n");
+        }
+
+        // 보유 종목 조회
+        else if (strcmp(cmd, "portfolio") == 0 && !arg1) {
+
+            pthread_mutex_lock(&current->lock);
+
+            int offset = snprintf(res, sizeof(res),
+                "Account: %s\nCash: %lld\n",
+                current->username, current->cash);
+
+            for (int i = 0; i < current->holding_count; i++) {
+
+                Holding *h = &current->holdings[i];
+
+                if (h->quantity > 0 &&
+                    offset < (int)sizeof(res) - 1) {
+
+                    int remaining = sizeof(res) - offset;
+
+                    int written = snprintf(res + offset,
+                        remaining,
+                        "Stock %d | Quantity: %d\n",
+                        h->stock_id, h->quantity);
+
+                    if (written < 0 || written >= remaining)
+                        break;
+
+                    offset += written;
+                }
+            }
+
+            pthread_mutex_unlock(&current->lock);
+        }
+
+        // 주식 매수 및 매도
+        else if ((strcmp(cmd, "buy") == 0 ||
+                  strcmp(cmd, "sell") == 0) &&
+                 arg1 && arg2 && !arg3) {
+
+            long long id, amount;
+
+            if (!parse_positive(arg1, &id) ||
+                !parse_positive(arg2, &amount) ||
+                id > INT_MAX || amount > INT_MAX) {
+
+                strcpy(res, "[ERROR] Invalid ID or quantity\n");
             }
             else {
-                target->left_stock += amount;
-                strcpy(res, "[sell] success\n");
-            }
 
-            V(&target->w);
+                node *target = find_node(root, (int)id);
+
+                if (target == NULL) {
+                    strcpy(res, "[ERROR] Stock not found\n");
+                }
+                else if (strcmp(cmd, "buy") == 0) {
+                    buy_stock(current, target,
+                              (int)amount, res);
+                }
+                else {
+                    sell_stock(current, target,
+                               (int)amount, res);
+                }
+            }
+        }
+
+        // 잘못된 명령어
+        else {
+            strcpy(res, "[ERROR] Invalid command\n");
         }
 
         Rio_writen(connfd, res, MAXLINE);
     }
 }
 
-
-void sigint_handler(int sig){ 
-    //SIGINT 시그널 받으면 stock.txt에 최신 재고 저장하고 종료
+void sigint_handler(int sig) {
     update_stock();
     exit(0);
 }

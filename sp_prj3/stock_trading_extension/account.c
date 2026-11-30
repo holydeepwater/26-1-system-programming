@@ -1,0 +1,135 @@
+
+#include "account.h"
+#include <stdio.h>
+#include <string.h>
+#include <limits.h>
+
+static Account accounts[MAX_USERS];
+static int account_count = 0;
+
+// 전체 계좌 목록에 대한 동시 접근 제어
+static pthread_mutex_t accounts_lock =
+    PTHREAD_MUTEX_INITIALIZER;
+
+
+// 사용자 계좌 생성
+Account *create_account(const char *username)
+{
+    if (username == NULL ||
+        strlen(username) == 0 ||
+        strlen(username) >= MAX_USERNAME)
+        return NULL;
+
+    pthread_mutex_lock(&accounts_lock);
+
+    // 중복 사용자 확인
+    for (int i = 0; i < account_count; i++) {
+        if (strcmp(accounts[i].username, username) == 0) {
+            pthread_mutex_unlock(&accounts_lock);
+            return NULL;
+        }
+    }
+
+    // 최대 계좌 수 확인
+    if (account_count >= MAX_USERS) {
+        pthread_mutex_unlock(&accounts_lock);
+        return NULL;
+    }
+
+    Account *account = &accounts[account_count];
+
+    memset(account, 0, sizeof(Account));
+
+    strcpy(account->username, username);
+    account->cash = 0;
+    account->holding_count = 0;
+
+    if (pthread_mutex_init(&account->lock, NULL) != 0) {
+        pthread_mutex_unlock(&accounts_lock);
+        return NULL;
+    }
+
+    account_count++;
+
+    pthread_mutex_unlock(&accounts_lock);
+
+    return account;
+}
+
+
+// 사용자 계좌 검색
+Account *find_account(const char *username)
+{
+    Account *result = NULL;
+
+    pthread_mutex_lock(&accounts_lock);
+
+    for (int i = 0; i < account_count; i++) {
+        if (strcmp(accounts[i].username, username) == 0) {
+            result = &accounts[i];
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&accounts_lock);
+
+    return result;
+}
+
+
+// 예수금 입금
+int deposit(Account *account, long long amount)
+{
+    if (account == NULL || amount <= 0)
+        return 0;
+
+    pthread_mutex_lock(&account->lock);
+
+    if (amount > LLONG_MAX - account->cash) {
+        pthread_mutex_unlock(&account->lock);
+        return 0;
+    }
+
+    account->cash += amount;
+
+    pthread_mutex_unlock(&account->lock);
+
+    return 1;
+}
+
+
+// 예수금 출금
+int withdraw(Account *account, long long amount)
+{
+    if (account == NULL || amount <= 0)
+        return 0;
+
+    pthread_mutex_lock(&account->lock);
+
+    if (account->cash < amount) {
+        pthread_mutex_unlock(&account->lock);
+        return 0;
+    }
+
+    account->cash -= amount;
+
+    pthread_mutex_unlock(&account->lock);
+
+    return 1;
+}
+
+
+// 보유 종목 검색
+// 호출하는 쪽에서 계좌 lock을 획득해야 함
+Holding *find_holding(Account *account, int stock_id)
+{
+    if (account == NULL)
+        return NULL;
+
+    for (int i = 0; i < account->holding_count; i++) {
+        if (account->holdings[i].stock_id == stock_id)
+            return &account->holdings[i];
+    }
+
+    return NULL;
+}
