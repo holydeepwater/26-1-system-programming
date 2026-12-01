@@ -21,13 +21,13 @@ def main(path, initial_cash, cost, lookback):
 
     prices = load_prices(path)
 
-    if len(prices) <= lookback:
+    if len(prices) <= lookback+1:
         raise ValueError(
             "Not enough data for momentum strategy"
         )
 
     # Same starting date for all strategies
-    start = prices.index[lookback]
+    start = prices.index[lookback+1]
 
     OUTPUT_DIR.mkdir(
         parents=True,

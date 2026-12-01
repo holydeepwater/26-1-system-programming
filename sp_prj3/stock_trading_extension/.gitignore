@@ -24,3 +24,6 @@ data/replay/
 
 # Backtest results
 data/backtest/
+
+# Performance analysis results
+data/analytics/
