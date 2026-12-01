@@ -4,3 +4,4 @@ multiclient
 *.o
 state.txt
 state.tmp
+state_v1.bak

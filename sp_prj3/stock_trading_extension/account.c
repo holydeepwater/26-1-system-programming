@@ -13,8 +13,7 @@ static pthread_mutex_t accounts_lock =
 
 
 // 사용자 계좌 생성
-Account *create_account(const char *username)
-{
+Account *create_account(const char *username){
     if (username == NULL ||
         strlen(username) == 0 ||
         strlen(username) >= MAX_USERNAME)
@@ -58,8 +57,7 @@ Account *create_account(const char *username)
 
 
 // 사용자 계좌 검색
-Account *find_account(const char *username)
-{
+Account *find_account(const char *username){
     Account *result = NULL;
 
     pthread_mutex_lock(&accounts_lock);
@@ -78,8 +76,7 @@ Account *find_account(const char *username)
 
 
 // 예수금 입금
-int deposit(Account *account, long long amount)
-{
+int deposit(Account *account, long long amount){
     if (account == NULL || amount <= 0)
         return 0;
 
@@ -99,8 +96,7 @@ int deposit(Account *account, long long amount)
 
 
 // 예수금 출금
-int withdraw(Account *account, long long amount)
-{
+int withdraw(Account *account, long long amount){
     if (account == NULL || amount <= 0)
         return 0;
 
@@ -121,8 +117,7 @@ int withdraw(Account *account, long long amount)
 
 // 보유 종목 검색
 // 호출하는 쪽에서 계좌 lock을 획득해야 함
-Holding *find_holding(Account *account, int stock_id)
-{
+Holding *find_holding(Account *account, int stock_id){
     if (account == NULL)
         return NULL;
 
@@ -135,22 +130,28 @@ Holding *find_holding(Account *account, int stock_id)
 }
 
 
-int save_accounts(FILE *fp)
-{
-    fprintf(fp, "ACCOUNTS\n");
+
+int save_accounts(FILE *fp){
+    fprintf(fp, "ACCOUNTS_V2\n");
 
     for (int i = 0; i < account_count; i++) {
+
         Account *a = &accounts[i];
 
-        fprintf(fp, "USER %s %lld %d\n",
+        fprintf(fp, "USER %s %lld %lld %d\n",
                 a->username,
                 a->cash,
+                a->realized_pnl,
                 a->holding_count);
 
         for (int j = 0; j < a->holding_count; j++) {
-            fprintf(fp, "%d %d\n",
-                    a->holdings[j].stock_id,
-                    a->holdings[j].quantity);
+
+            Holding *h = &a->holdings[j];
+
+            fprintf(fp, "%d %d %lld\n",
+                    h->stock_id,
+                    h->quantity,
+                    h->cost_basis);
         }
     }
 
@@ -160,16 +161,17 @@ int save_accounts(FILE *fp)
 }
 
 
-int load_accounts(FILE *fp)
-{
+
+
+int load_accounts(FILE *fp){
     char type[32];
     char username[MAX_USERNAME];
 
-    long long cash;
+    long long cash, realized_pnl;
     int count;
 
     if (fscanf(fp, "%31s", type) != 1 ||
-        strcmp(type, "ACCOUNTS") != 0)
+        strcmp(type, "ACCOUNTS_V2") != 0)
         return 0;
 
     while (fscanf(fp, "%31s", type) == 1) {
@@ -180,8 +182,9 @@ int load_accounts(FILE *fp)
         if (strcmp(type, "USER") != 0)
             return 0;
 
-        if (fscanf(fp, "%31s %lld %d",
-                   username, &cash, &count) != 3)
+        if (fscanf(fp, "%31s %lld %lld %d",
+                   username, &cash,
+                   &realized_pnl, &count) != 4)
             return 0;
 
         if (cash < 0 || count < 0 ||
@@ -194,24 +197,31 @@ int load_accounts(FILE *fp)
             return 0;
 
         a->cash = cash;
+        a->realized_pnl = realized_pnl;
 
         for (int i = 0; i < count; i++) {
 
             int id, quantity;
+            long long cost_basis;
 
-            if (fscanf(fp, "%d %d",
-                       &id, &quantity) != 2)
+            if (fscanf(fp, "%d %d %lld",
+                       &id, &quantity, &cost_basis) != 3)
                 return 0;
 
             if (id <= 0 || quantity < 0 ||
+                cost_basis < 0 ||
+                (quantity == 0 && cost_basis != 0) ||
                 find_holding(a, id) != NULL)
                 return 0;
 
             a->holdings[i].stock_id = id;
             a->holdings[i].quantity = quantity;
+            a->holdings[i].cost_basis = cost_basis;
+
             a->holding_count++;
         }
     }
 
     return 0;
 }
+

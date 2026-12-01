@@ -13,11 +13,13 @@
 typedef struct {
     int stock_id;
     int quantity;
+    long long cost_basis;
 } Holding;
 
 typedef struct {
     char username[MAX_USERNAME];
     long long cash;
+    long long realized_pnl;
 
     Holding holdings[MAX_HOLDINGS];
     int holding_count;

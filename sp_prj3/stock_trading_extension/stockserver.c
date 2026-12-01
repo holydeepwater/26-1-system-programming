@@ -262,6 +262,7 @@ void *thread(void *vargp){
 }
 
 
+
 void buy_stock(Account *account, node *target,
                int amount, char *res)
 {
@@ -282,6 +283,10 @@ void buy_stock(Account *account, node *target,
              amount > INT_MAX - holding->quantity) {
         strcpy(res, "[ERROR] Holding quantity overflow\n");
     }
+    else if (holding != NULL &&
+             cost > LLONG_MAX - holding->cost_basis) {
+        strcpy(res, "[ERROR] Cost basis overflow\n");
+    }
     else if (holding == NULL &&
              account->holding_count >= MAX_HOLDINGS) {
         strcpy(res, "[ERROR] Holding limit reached\n");
@@ -291,11 +296,14 @@ void buy_stock(Account *account, node *target,
             holding = &account->holdings[account->holding_count++];
             holding->stock_id = target->id;
             holding->quantity = 0;
+            holding->cost_basis = 0;
         }
 
         target->left_stock -= amount;
         account->cash -= cost;
+
         holding->quantity += amount;
+        holding->cost_basis += cost;
 
         strcpy(res, "[buy] success\n");
     }
@@ -303,6 +311,7 @@ void buy_stock(Account *account, node *target,
     V(&target->w);
     pthread_mutex_unlock(&account->lock);
 }
+
 
 
 void sell_stock(Account *account, node *target,
@@ -325,17 +334,42 @@ void sell_stock(Account *account, node *target,
         strcpy(res, "[ERROR] Cash overflow\n");
     }
     else {
-        target->left_stock += amount;
-        account->cash += revenue;
-        holding->quantity -= amount;
+        // 매도 수량에 해당하는 매입원가
+        long long sold_cost = (long long)(
+            (__int128)holding->cost_basis * amount
+            / holding->quantity
+        );
 
-        strcpy(res, "[sell] success\n");
+        long long profit = revenue - sold_cost;
+
+        // 누적 실현손익 범위 검증
+        __int128 new_pnl =
+            (__int128)account->realized_pnl + profit;
+
+        if (new_pnl > LLONG_MAX ||
+            new_pnl < LLONG_MIN) {
+            strcpy(res, "[ERROR] P&L overflow\n");
+        }
+        else {
+            target->left_stock += amount;
+            account->cash += revenue;
+            account->realized_pnl = (long long)new_pnl;
+
+            holding->quantity -= amount;
+            holding->cost_basis -= sold_cost;
+
+            if (holding->quantity == 0)
+                holding->cost_basis = 0;
+
+            snprintf(res, MAXLINE,
+                     "[sell] success\n"
+                     "Realized P&L: %lld\n", profit);
+        }
     }
 
     V(&target->w);
     pthread_mutex_unlock(&account->lock);
 }
-
 
 
 int parse_positive(const char *str, long long *value)
@@ -361,8 +395,107 @@ int parse_positive(const char *str, long long *value)
     return 1;
 }
 
+void show_portfolio(Account *account, char *res)
+{
+    pthread_mutex_lock(&account->lock);
 
+    long double total_market_value = 0;
+    long double total_cost = 0;
 
+    // 전체 주식 평가금액 계산
+    for (int i = 0; i < account->holding_count; i++) {
+
+        Holding *h = &account->holdings[i];
+
+        if (h->quantity <= 0)
+            continue;
+
+        node *stock = find_node(root, h->stock_id);
+
+        if (stock == NULL)
+            continue;
+
+        total_market_value +=
+            (long double)stock->price * h->quantity;
+
+        total_cost += h->cost_basis;
+    }
+
+    long double equity =
+        account->cash + total_market_value;
+
+    long double unrealized =
+        total_market_value - total_cost;
+
+    int offset = snprintf(res, MAXLINE,
+        "Account: %s\n"
+        "Cash: %lld\n"
+        "Market Value: %.0Lf\n"
+        "Total Equity: %.0Lf\n"
+        "Realized P&L: %lld\n"
+        "Unrealized P&L: %.0Lf\n"
+        "\n--- Holdings ---\n",
+        account->username,
+        account->cash,
+        total_market_value,
+        equity,
+        account->realized_pnl,
+        unrealized);
+
+    // 종목별 투자 성과 계산
+    for (int i = 0; i < account->holding_count; i++) {
+
+        Holding *h = &account->holdings[i];
+
+        if (h->quantity <= 0)
+            continue;
+
+        node *stock = find_node(root, h->stock_id);
+
+        if (stock == NULL)
+            continue;
+
+        long double avg_cost =
+            (long double)h->cost_basis / h->quantity;
+
+        long double value =
+            (long double)stock->price * h->quantity;
+
+        long double pnl = value - h->cost_basis;
+
+        long double ret = h->cost_basis > 0
+            ? pnl / h->cost_basis * 100 : 0;
+
+        long double weight = equity > 0
+            ? value / equity * 100 : 0;
+
+        int remaining = MAXLINE - offset;
+
+        if (remaining <= 1)
+            break;
+
+        int written = snprintf(res + offset, remaining,
+            "Stock %d | Qty: %d\n"
+            "Avg Cost: %.2Lf | Price: %d\n"
+            "Value: %.0Lf | P&L: %.0Lf\n"
+            "Return: %.2Lf%% | Weight: %.2Lf%%\n\n",
+            h->stock_id,
+            h->quantity,
+            avg_cost,
+            stock->price,
+            value,
+            pnl,
+            ret,
+            weight);
+
+        if (written < 0 || written >= remaining)
+            break;
+
+        offset += written;
+    }
+
+    pthread_mutex_unlock(&account->lock);
+}
 
 void stock_handle(int connfd)
 {
@@ -486,35 +619,7 @@ void stock_handle(int connfd)
 
         // 보유 종목 조회
         else if (strcmp(cmd, "portfolio") == 0 && !arg1) {
-
-            pthread_mutex_lock(&current->lock);
-
-            int offset = snprintf(res, sizeof(res),
-                "Account: %s\nCash: %lld\n",
-                current->username, current->cash);
-
-            for (int i = 0; i < current->holding_count; i++) {
-
-                Holding *h = &current->holdings[i];
-
-                if (h->quantity > 0 &&
-                    offset < (int)sizeof(res) - 1) {
-
-                    int remaining = sizeof(res) - offset;
-
-                    int written = snprintf(res + offset,
-                        remaining,
-                        "Stock %d | Quantity: %d\n",
-                        h->stock_id, h->quantity);
-
-                    if (written < 0 || written >= remaining)
-                        break;
-
-                    offset += written;
-                }
-            }
-
-            pthread_mutex_unlock(&current->lock);
+            show_portfolio(current, res);
         }
 
         // 주식 매수 및 매도
