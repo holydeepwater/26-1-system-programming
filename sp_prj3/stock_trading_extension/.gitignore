@@ -21,3 +21,6 @@ data/processed/
 # Replay runtime data
 runtime/
 data/replay/
+
+# Backtest results
+data/backtest/
