@@ -1,5 +1,6 @@
 
 #include "account.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <limits.h>
@@ -18,6 +19,14 @@ Account *create_account(const char *username){
         strlen(username) == 0 ||
         strlen(username) >= MAX_USERNAME)
         return NULL;
+
+    for (const char *p = username; *p; p++) {
+        if (!isalnum((unsigned char)*p) &&
+            *p != '_' && *p != '-') {
+
+            return NULL;
+        }
+    }
 
     pthread_mutex_lock(&accounts_lock);
 

@@ -1,6 +1,7 @@
 
 #include "csapp.h"
 #include "account.h"
+#include "transaction.h"
 
 #include <time.h>
 #include <stdlib.h>
@@ -313,7 +314,14 @@ void buy_stock(Account *account, node *target,
         holding->quantity += amount;
         holding->cost_basis += cost;
 
-        strcpy(res, "[buy] success\n");
+        if (log_transaction(account->username, "BUY", target->id, amount, target->price, 0, account->cash)) {
+            strcpy(res, "[buy] success\n");
+        }
+        else {
+            strcpy(res,
+                "[buy] success\n"
+                "[WARNING] Transaction log failed\n");
+        }
     }
 
     V(&target->w);
@@ -366,14 +374,26 @@ void sell_stock(Account *account, node *target,
             holding->quantity -= amount;
             holding->cost_basis -= sold_cost;
 
-            if (holding->quantity == 0)
-                holding->cost_basis = 0;
+            if (holding->quantity == 0) holding->cost_basis = 0;
 
-            snprintf(res, MAXLINE,
-                     "[sell] success\n"
-                     "Realized P&L: %lld\n", profit);
-        }
-    }
+        int logged = log_transaction(
+            account->username,
+            "SELL",
+            target->id,
+            amount,
+            target->price,
+            profit,
+            account->cash
+        );
+
+        snprintf(res, MAXLINE,
+                "[sell] success\n"
+                "Realized P&L: %lld\n%s",
+                profit,
+                logged ? "" :
+                "[WARNING] Transaction log failed\n");
+                }
+            }
 
     V(&target->w);
     pthread_mutex_unlock(&account->lock);
@@ -452,6 +472,14 @@ void show_portfolio(Account *account, char *res)
 
     // 종목별 투자 성과 계산
     for (int i = 0; i < account->holding_count; i++) {
+
+        if (total_market_value == 0) {
+            snprintf(res + offset, MAXLINE - offset,
+                    "No holdings.\n");
+
+            pthread_mutex_unlock(&account->lock);
+            return;
+        }
 
         Holding *h = &account->holdings[i];
 
@@ -762,7 +790,6 @@ void stock_handle(int connfd)
             }
         }
 
-
         // 로그인 여부 확인
         else if (current == NULL) {
             strcpy(res, "[ERROR] Login required\n");
@@ -810,6 +837,38 @@ void stock_handle(int connfd)
         // 보유 종목 조회
         else if (strcmp(cmd, "portfolio") == 0 && !arg1) {
             show_portfolio(current, res);
+        }
+
+        // 거래 체결 이력 조회
+        else if (strcmp(cmd, "history") == 0 && !arg2) {
+
+            if (arg1 == NULL) {
+
+                show_transactions(
+                    current->username,
+                    0,
+                    res,
+                    sizeof(res)
+                );
+            }
+            else {
+
+                long long id;
+
+                if (!parse_positive(arg1, &id) ||
+                    id > INT_MAX) {
+
+                    strcpy(res, "[ERROR] Invalid stock ID\n");
+                }
+                else {
+                    show_transactions(
+                        current->username,
+                        (int)id,
+                        res,
+                        sizeof(res)
+                    );
+                }
+            }
         }
 
         // 주식 매수 및 매도
@@ -922,10 +981,15 @@ int main(int argc, char **argv)
         exit(1);
     }
 
+    if (!init_transactions()) {
+        fprintf(stderr, "Failed to initialize transaction history.\n");
+        exit(1);
+    }
+
     listenfd = Open_listenfd(argv[1]);
 
     sbuf_init(&sbuf, SBUFSIZE);
-
+    
     // 종료 관리 스레드 생성
     Pthread_create(&shutdown_tid, NULL,
                    shutdown_thread, NULL);
