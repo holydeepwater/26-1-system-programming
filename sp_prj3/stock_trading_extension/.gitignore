@@ -9,3 +9,11 @@ market_history.csv
 transactions.csv
 test_orderbook
 test_reservation
+# Python environment
+.venv/
+__pycache__/
+*.pyc
+
+# Downloaded market data
+data/raw/
+data/processed/

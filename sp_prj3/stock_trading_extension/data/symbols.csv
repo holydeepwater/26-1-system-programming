@@ -1,0 +1,11 @@
+stock_id,ticker,name,asset_class,currency
+1,AAPL,Apple,Equity,USD
+2,MSFT,Microsoft,Equity,USD
+3,NVDA,NVIDIA,Equity,USD
+4,AMZN,Amazon,Equity,USD
+5,GOOGL,Alphabet,Equity,USD
+6,JPM,JPMorgan,Equity,USD
+7,XOM,Exxon Mobil,Equity,USD
+8,JNJ,Johnson and Johnson,Equity,USD
+9,SPY,SP500 ETF,Equity ETF,USD
+10,TLT,US Treasury Bond ETF,Bond ETF,USD
