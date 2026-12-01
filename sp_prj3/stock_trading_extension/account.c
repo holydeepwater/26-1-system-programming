@@ -1,4 +1,3 @@
-
 #include "account.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -11,7 +10,6 @@ static int account_count = 0;
 // 전체 계좌 목록에 대한 동시 접근 제어
 static pthread_mutex_t accounts_lock =
     PTHREAD_MUTEX_INITIALIZER;
-
 
 // 사용자 계좌 생성
 Account *create_account(const char *username){
@@ -64,7 +62,6 @@ Account *create_account(const char *username){
     return account;
 }
 
-
 // 사용자 계좌 검색
 Account *find_account(const char *username){
     Account *result = NULL;
@@ -82,7 +79,6 @@ Account *find_account(const char *username){
 
     return result;
 }
-
 
 // 예수금 입금
 int deposit(Account *account, long long amount){
@@ -103,7 +99,6 @@ int deposit(Account *account, long long amount){
     return 1;
 }
 
-
 // 예수금 출금
 int withdraw(Account *account, long long amount){
     if (account == NULL || amount <= 0)
@@ -111,7 +106,7 @@ int withdraw(Account *account, long long amount){
 
     pthread_mutex_lock(&account->lock);
 
-    if (account->cash < amount) {
+    if (account->cash - account->reserved_cash < amount) {
         pthread_mutex_unlock(&account->lock);
         return 0;
     }
@@ -122,7 +117,6 @@ int withdraw(Account *account, long long amount){
 
     return 1;
 }
-
 
 // 보유 종목 검색
 // 호출하는 쪽에서 계좌 lock을 획득해야 함
@@ -137,8 +131,6 @@ Holding *find_holding(Account *account, int stock_id){
 
     return NULL;
 }
-
-
 
 int save_accounts(FILE *fp){
     fprintf(fp, "ACCOUNTS_V2\n");
@@ -168,9 +160,6 @@ int save_accounts(FILE *fp){
 
     return ferror(fp) ? 0 : 1;
 }
-
-
-
 
 int load_accounts(FILE *fp){
     char type[32];
@@ -234,3 +223,140 @@ int load_accounts(FILE *fp){
     return 0;
 }
 
+long long available_cash(Account *account)
+{
+    if (account == NULL)
+        return 0;
+
+    pthread_mutex_lock(&account->lock);
+
+    long long available =
+        account->cash - account->reserved_cash;
+
+    pthread_mutex_unlock(&account->lock);
+
+    return available;
+}
+
+
+int available_quantity(Account *account,
+                       int stock_id)
+{
+    if (account == NULL)
+        return 0;
+
+    pthread_mutex_lock(&account->lock);
+
+    Holding *holding =
+        find_holding(account, stock_id);
+
+    int available = 0;
+
+    if (holding != NULL) {
+        available = holding->quantity
+                  - holding->reserved_quantity;
+    }
+
+    pthread_mutex_unlock(&account->lock);
+
+    return available;
+}
+
+int reserve_cash(Account *account,
+                 long long amount)
+{
+    if (account == NULL || amount <= 0)
+        return 0;
+
+    pthread_mutex_lock(&account->lock);
+
+    long long available =
+        account->cash - account->reserved_cash;
+
+    if (available < amount) {
+        pthread_mutex_unlock(&account->lock);
+        return 0;
+    }
+
+    account->reserved_cash += amount;
+
+    pthread_mutex_unlock(&account->lock);
+
+    return 1;
+}
+
+
+int release_cash(Account *account,
+                 long long amount)
+{
+    if (account == NULL || amount <= 0)
+        return 0;
+
+    pthread_mutex_lock(&account->lock);
+
+    if (account->reserved_cash < amount) {
+        pthread_mutex_unlock(&account->lock);
+        return 0;
+    }
+
+    account->reserved_cash -= amount;
+
+    pthread_mutex_unlock(&account->lock);
+
+    return 1;
+}
+
+
+int reserve_stock(Account *account,
+                  int stock_id,
+                  int quantity)
+{
+    if (account == NULL || quantity <= 0)
+        return 0;
+
+    pthread_mutex_lock(&account->lock);
+
+    Holding *holding =
+        find_holding(account, stock_id);
+
+    if (holding == NULL ||
+        holding->quantity -
+        holding->reserved_quantity < quantity) {
+
+        pthread_mutex_unlock(&account->lock);
+        return 0;
+    }
+
+    holding->reserved_quantity += quantity;
+
+    pthread_mutex_unlock(&account->lock);
+
+    return 1;
+}
+
+
+int release_stock(Account *account,
+                  int stock_id,
+                  int quantity)
+{
+    if (account == NULL || quantity <= 0)
+        return 0;
+
+    pthread_mutex_lock(&account->lock);
+
+    Holding *holding =
+        find_holding(account, stock_id);
+
+    if (holding == NULL ||
+        holding->reserved_quantity < quantity) {
+
+        pthread_mutex_unlock(&account->lock);
+        return 0;
+    }
+
+    holding->reserved_quantity -= quantity;
+
+    pthread_mutex_unlock(&account->lock);
+
+    return 1;
+}

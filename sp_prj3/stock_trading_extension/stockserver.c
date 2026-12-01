@@ -285,8 +285,10 @@ void buy_stock(Account *account, node *target,
     if (target->left_stock < amount) {
         strcpy(res, "Not enough left stocks\n");
     }
-    else if (account->cash < cost) {
-        strcpy(res, "[ERROR] Insufficient cash\n");
+    else if (account->cash -
+            account->reserved_cash < cost) {
+
+        strcpy(res, "[ERROR] Insufficient available cash\n");
     }
     else if (holding != NULL &&
              amount > INT_MAX - holding->quantity) {
@@ -306,6 +308,8 @@ void buy_stock(Account *account, node *target,
             holding->stock_id = target->id;
             holding->quantity = 0;
             holding->cost_basis = 0;
+            holding->reserved_quantity = 0;
+
         }
 
         target->left_stock -= amount;
@@ -340,8 +344,8 @@ void sell_stock(Account *account, node *target,
 
     Holding *holding = find_holding(account, target->id);
 
-    if (holding == NULL || holding->quantity < amount) {
-        strcpy(res, "[ERROR] Insufficient holdings\n");
+    if (holding == NULL || holding->quantity - holding->reserved_quantity < amount) {
+        strcpy(res, "[ERROR] Insufficient available holdings\n");
     }
     else if (amount > INT_MAX - target->left_stock) {
         strcpy(res, "[ERROR] Stock quantity overflow\n");
@@ -362,8 +366,7 @@ void sell_stock(Account *account, node *target,
         __int128 new_pnl =
             (__int128)account->realized_pnl + profit;
 
-        if (new_pnl > LLONG_MAX ||
-            new_pnl < LLONG_MIN) {
+        if (new_pnl > LLONG_MAX || new_pnl < LLONG_MIN) {
             strcpy(res, "[ERROR] P&L overflow\n");
         }
         else {
@@ -512,18 +515,21 @@ void show_portfolio(Account *account, char *res)
 
         int written = snprintf(res + offset, remaining,
             "Stock %d | Qty: %d\n"
+            "Reserved: %d | Available: %d\n"
             "Avg Cost: %.2Lf | Price: %d\n"
             "Value: %.0Lf | P&L: %.0Lf\n"
             "Return: %.2Lf%% | Weight: %.2Lf%%\n\n",
             h->stock_id,
             h->quantity,
+            h->reserved_quantity,
+            h->quantity - h->reserved_quantity,
             avg_cost,
             stock->price,
             value,
             pnl,
             ret,
             weight);
-
+            
         if (written < 0 || written >= remaining)
             break;
 
@@ -800,8 +806,13 @@ void stock_handle(int connfd)
 
             pthread_mutex_lock(&current->lock);
 
-            snprintf(res, sizeof(res),
-                     "Cash: %lld\n", current->cash);
+        snprintf(res, sizeof(res),
+                "Cash: %lld\n"
+                "Reserved Cash: %lld\n"
+                "Available Cash: %lld\n",
+                current->cash,
+                current->reserved_cash,
+                current->cash - current->reserved_cash);
 
             pthread_mutex_unlock(&current->lock);
         }

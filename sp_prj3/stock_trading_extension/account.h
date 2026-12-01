@@ -14,12 +14,15 @@ typedef struct {
     int stock_id;
     int quantity;
     long long cost_basis;
+
+    int reserved_quantity;
 } Holding;
 
 typedef struct {
     char username[MAX_USERNAME];
     long long cash;
     long long realized_pnl;
+    long long reserved_cash;
 
     Holding holdings[MAX_HOLDINGS];
     int holding_count;
@@ -40,5 +43,27 @@ Holding *find_holding(Account *account, int stock_id);
 
 int save_accounts(FILE *fp);
 int load_accounts(FILE *fp);
+
+// 주문 가능 자산 조회
+long long available_cash(Account *account);
+
+int available_quantity(Account *account,
+                       int stock_id);
+
+// 예수금 동결 및 반환
+int reserve_cash(Account *account,
+                 long long amount);
+
+int release_cash(Account *account,
+                 long long amount);
+
+// 보유 주식 동결 및 반환
+int reserve_stock(Account *account,
+                  int stock_id,
+                  int quantity);
+
+int release_stock(Account *account,
+                  int stock_id,
+                  int quantity);
 
 #endif
