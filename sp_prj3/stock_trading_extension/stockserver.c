@@ -2,6 +2,8 @@
 #include "csapp.h"
 #include "account.h"
 #include "transaction.h"
+#include "orderbook.h"
+#include "matching.h"
 
 #include <time.h>
 #include <stdlib.h>
@@ -529,7 +531,7 @@ void show_portfolio(Account *account, char *res)
             pnl,
             ret,
             weight);
-            
+
         if (written < 0 || written >= remaining)
             break;
 
@@ -667,6 +669,7 @@ void stock_handle(int connfd)
         char *arg1 = strtok_r(NULL, " \t\r\n", &saveptr);
         char *arg2 = strtok_r(NULL, " \t\r\n", &saveptr);
         char *arg3 = strtok_r(NULL, " \t\r\n", &saveptr);
+        char *arg4 = strtok_r(NULL, " \t\r\n", &saveptr);
 
         if (cmd == NULL) {
             strcpy(res, "[ERROR] Empty command\n");
@@ -796,6 +799,28 @@ void stock_handle(int connfd)
             }
         }
 
+        else if (strcmp(cmd, "orderbook") == 0 && arg1 && !arg2) {
+
+            long long id;
+
+            if (!parse_positive(arg1, &id) ||
+                id > INT_MAX) {
+
+                strcpy(res, "[ERROR] Invalid stock ID\n");
+            }
+            else if (find_node(root, (int)id) == NULL) {
+
+                strcpy(res, "[ERROR] Stock not found\n");
+            }
+            else {
+                show_orderbook(
+                    (int)id,
+                    res,
+                    sizeof(res)
+                );
+            }
+        }
+
         // 로그인 여부 확인
         else if (current == NULL) {
             strcpy(res, "[ERROR] Login required\n");
@@ -879,6 +904,75 @@ void stock_handle(int connfd)
                         sizeof(res)
                     );
                 }
+            }
+        }
+        
+        // 지정가 매수 및 매도
+        else if ((strcmp(cmd, "limitbuy") == 0 ||
+                strcmp(cmd, "limitsell") == 0) &&
+                arg1 && arg2 && arg3 && !arg4) {
+
+            long long id, quantity, price;
+
+            if (!parse_positive(arg1, &id) ||
+                !parse_positive(arg2, &quantity) ||
+                !parse_positive(arg3, &price) ||
+                id > INT_MAX ||
+                quantity > INT_MAX ||
+                price > INT_MAX) {
+
+                strcpy(res, "[ERROR] Invalid order\n");
+            }
+            else if (find_node(root, (int)id) == NULL) {
+
+                strcpy(res, "[ERROR] Stock not found\n");
+            }
+            else {
+
+                OrderSide side =
+                    strcmp(cmd, "limitbuy") == 0
+                    ? ORDER_BUY
+                    : ORDER_SELL;
+
+                submit_limit_order(
+                    current,
+                    (int)id,
+                    side,
+                    (int)quantity,
+                    (int)price,
+                    res,
+                    sizeof(res)
+                );
+            }
+        }
+
+        // 사용자 주문 목록 조회
+        else if (strcmp(cmd, "orders") == 0 && !arg1) {
+
+            show_user_orders(
+                current->username,
+                res,
+                sizeof(res)
+            );
+        }
+
+        // 주문 취소
+        else if (strcmp(cmd, "cancel") == 0 &&
+                arg1 && !arg2) {
+
+            long long order_id;
+
+            if (!parse_positive(arg1, &order_id)) {
+
+                strcpy(res, "[ERROR] Invalid order ID\n");
+            }
+            else if (cancel_limit_order(
+                        current, order_id)) {
+
+                strcpy(res, "[cancel] success\n");
+            }
+            else {
+                strcpy(res, "[ERROR] Cancellation failed\n");
             }
         }
 

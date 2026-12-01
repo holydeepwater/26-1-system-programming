@@ -186,3 +186,14 @@ int cancel_order(long long order_id,
 
     return 1;
 }
+
+int get_order_count(void){
+    return order_count;
+}
+
+Order *get_order_at(int index){
+    if (index < 0 || index >= order_count)
+        return NULL;
+
+    return &orders[index];
+}

@@ -6,8 +6,7 @@ all: multiclient stockclient stockserver
 
 multiclient: multiclient.c csapp.c csapp.h
 stockclient: stockclient.c csapp.c csapp.h
-stockserver: stockserver.c echo.c csapp.c csapp.h account.c account.h transaction.c transaction.h
-
+stockserver: stockserver.c echo.c csapp.c csapp.h account.c account.h transaction.c transaction.h orderbook.c orderbook.h matching.c matching.h
 clean:
 	rm -rf *~ multiclient stockclient stockserver *.o
 

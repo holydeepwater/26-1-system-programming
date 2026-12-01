@@ -55,4 +55,7 @@ int fill_order(Order *order, int quantity);
 int cancel_order(long long order_id,
                  const char *username);
 
+int get_order_count(void);
+Order *get_order_at(int index);
+
 #endif
