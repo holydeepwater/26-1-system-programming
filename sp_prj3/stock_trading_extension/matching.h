@@ -37,4 +37,6 @@ void show_user_orders(
     size_t res_size
 );
 
+int restore_order_reservations(void);
+
 #endif

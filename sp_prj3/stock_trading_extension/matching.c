@@ -587,3 +587,44 @@ void show_user_orders(
         append_response(res, res_size,
                         "No orders.\n");
 }
+
+int restore_order_reservations(void)
+{
+    for (int i = 0; i < get_order_count(); i++) {
+
+        Order *order = get_order_at(i);
+
+        if (order == NULL)
+            return 0;
+
+        Account *account =
+            find_account(order->username);
+
+        if (account == NULL)
+            return 0;
+
+        // 체결 완료 및 취소 주문은 제외
+        if (!is_open(order))
+            continue;
+
+        if (order->side == ORDER_BUY) {
+
+            long long amount =
+                (long long)order->remaining *
+                order->price;
+
+            if (!reserve_cash(account, amount))
+                return 0;
+        }
+        else {
+
+            if (!reserve_stock(
+                    account,
+                    order->stock_id,
+                    order->remaining))
+                return 0;
+        }
+    }
+
+    return 1;
+}

@@ -132,6 +132,8 @@ int save_state(void)
     fprintf(fp, "END_STOCKS\n");
 
     int success = save_accounts(fp);
+    if (success)
+    success = save_orders(fp);
 
     if (fflush(fp) != 0)
         success = 0;
@@ -174,8 +176,35 @@ int load_state(void)
 
     while (fgets(line, sizeof(line), fp) != NULL) {
 
+
         if (strcmp(line, "END_STOCKS\n") == 0) {
+
             success = load_accounts(fp);
+
+            if (success)
+                success = load_orders(fp);
+
+            // 저장된 주문의 종목 유효성 검증
+            if (success) {
+
+                for (int i = 0;
+                    i < get_order_count(); i++) {
+
+                    Order *order = get_order_at(i);
+
+                    if (order == NULL ||
+                        find_node(root,
+                                order->stock_id) == NULL) {
+
+                        success = 0;
+                        break;
+                    }
+                }
+            }
+
+            if (success)
+                success = restore_order_reservations();
+
             break;
         }
 
@@ -906,7 +935,7 @@ void stock_handle(int connfd)
                 }
             }
         }
-        
+
         // 지정가 매수 및 매도
         else if ((strcmp(cmd, "limitbuy") == 0 ||
                 strcmp(cmd, "limitsell") == 0) &&

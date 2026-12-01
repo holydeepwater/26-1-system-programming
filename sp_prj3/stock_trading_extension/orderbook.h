@@ -1,3 +1,4 @@
+#include <stdio.h>
 
 #ifndef ORDERBOOK_H
 #define ORDERBOOK_H
@@ -57,5 +58,8 @@ int cancel_order(long long order_id,
 
 int get_order_count(void);
 Order *get_order_at(int index);
+
+int save_orders(FILE *fp);
+int load_orders(FILE *fp);
 
 #endif
