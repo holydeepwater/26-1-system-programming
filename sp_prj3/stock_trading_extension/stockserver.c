@@ -2,6 +2,9 @@
 #include "csapp.h"
 #include "account.h"
 
+#include <time.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include <limits.h>
 #include <pthread.h>
 #include <errno.h>
@@ -23,6 +26,11 @@ typedef struct node{
 node *root = NULL;
 
 static pthread_mutex_t state_lock = PTHREAD_MUTEX_INITIALIZER;
+
+#define MARKET_INTERVAL 5
+#define MARKET_MAX_CHANGE 200
+
+static int market_running = 0;
 
 void stock_handle(int connfd);
 void show_stock(node *cur, char *res);
@@ -497,6 +505,105 @@ void show_portfolio(Account *account, char *res)
     pthread_mutex_unlock(&account->lock);
 }
 
+void log_price(int stock_id, int old_price,
+               int new_price, const char *source)
+{
+    FILE *fp = fopen("market_history.csv", "a+");
+
+    if (fp == NULL) {
+        perror("market_history.csv");
+        return;
+    }
+
+    fseek(fp, 0, SEEK_END);
+
+    if (ftell(fp) == 0) {
+        fprintf(fp,
+            "timestamp,stock_id,old_price,new_price,source\n");
+    }
+
+    time_t now = time(NULL);
+
+    struct tm time_info;
+    localtime_r(&now, &time_info);
+
+    char timestamp[32];
+
+    strftime(timestamp, sizeof(timestamp),
+             "%Y-%m-%d %H:%M:%S", &time_info);
+
+    fprintf(fp, "%s,%d,%d,%d,%s\n",
+            timestamp,
+            stock_id,
+            old_price,
+            new_price,
+            source);
+
+    fclose(fp);
+}
+
+void change_price(node *stock, int new_price, const char *source){
+    if (stock == NULL || new_price <= 0)
+        return;
+
+    P(&stock->w);
+
+    int old_price = stock->price;
+
+    stock->price = new_price;
+
+    V(&stock->w);
+
+    log_price(stock->id, old_price,
+              new_price, source);
+}
+
+void simulate_market(node *cur)
+{
+    if (cur == NULL)
+        return;
+
+    simulate_market(cur->left);
+
+    // -200bp ~ +200bp
+    int change_bp =
+        rand() % (2 * MARKET_MAX_CHANGE + 1)
+        - MARKET_MAX_CHANGE;
+
+    long long new_price =
+        (long long)cur->price *
+        (10000 + change_bp) / 10000;
+
+    if (new_price < 1)
+        new_price = 1;
+
+    if (new_price > INT_MAX)
+        new_price = INT_MAX;
+
+    change_price(cur, (int)new_price,
+                 "simulation");
+
+    simulate_market(cur->right);
+}
+
+void *market_thread(void *arg)
+{
+    while (1) {
+
+        sleep(MARKET_INTERVAL);
+
+        pthread_mutex_lock(&state_lock);
+
+        if (market_running) {
+            simulate_market(root);
+        }
+
+        pthread_mutex_unlock(&state_lock);
+    }
+
+    return NULL;
+}
+
 void stock_handle(int connfd)
 {
     char buf[MAXLINE], res[MAXLINE];
@@ -572,6 +679,89 @@ void stock_handle(int connfd)
             current = NULL;
             strcpy(res, "[logout] success\n");
         }
+
+        // 현재가 조회
+        else if (strcmp(cmd, "price") == 0 &&
+                arg1 && !arg2) {
+
+            long long id;
+
+            if (!parse_positive(arg1, &id) ||
+                id > INT_MAX) {
+
+                strcpy(res, "[ERROR] Invalid stock ID\n");
+            }
+            else {
+                node *stock = find_node(root, (int)id);
+
+                if (stock == NULL) {
+                    strcpy(res, "[ERROR] Stock not found\n");
+                }
+                else {
+                    snprintf(res, MAXLINE,
+                            "Stock %d | Price: %d\n",
+                            stock->id, stock->price);
+                }
+            }
+        }
+
+        // 수동 주가 변경
+        else if (strcmp(cmd, "setprice") == 0 &&
+                arg1 && arg2 && !arg3) {
+
+            long long id, price;
+
+            if (!parse_positive(arg1, &id) ||
+                !parse_positive(arg2, &price) ||
+                id > INT_MAX || price > INT_MAX) {
+
+                strcpy(res, "[ERROR] Invalid ID or price\n");
+            }
+            else {
+                node *stock = find_node(root, (int)id);
+
+                if (stock == NULL) {
+                    strcpy(res, "[ERROR] Stock not found\n");
+                }
+                else {
+                    change_price(stock, (int)price,
+                                "manual");
+
+                    snprintf(res, MAXLINE,
+                            "[setprice] success\n"
+                            "Stock %d | Price: %d\n",
+                            stock->id, stock->price);
+                }
+            }
+        }
+
+        // 시장 시뮬레이션 제어
+        else if (strcmp(cmd, "market") == 0 &&
+                arg1 && !arg2) {
+
+            if (strcmp(arg1, "start") == 0) {
+
+                market_running = 1;
+
+                strcpy(res, "[market] started\n");
+            }
+            else if (strcmp(arg1, "stop") == 0) {
+
+                market_running = 0;
+
+                strcpy(res, "[market] stopped\n");
+            }
+            else if (strcmp(arg1, "status") == 0) {
+
+                snprintf(res, MAXLINE,
+                        "Market: %s\n",
+                        market_running ? "RUNNING" : "STOPPED");
+            }
+            else {
+                strcpy(res, "[ERROR] Invalid market command\n");
+            }
+        }
+
 
         // 로그인 여부 확인
         else if (current == NULL) {
@@ -699,11 +889,14 @@ int main(int argc, char **argv)
 
     pthread_t tid;
     pthread_t shutdown_tid;
+    pthread_t market_tid;
 
     if (argc != 2) {
         fprintf(stderr, "usage: %s <port>\n", argv[0]);
         exit(1);
     }
+
+    srand((unsigned int)time(NULL));
 
     // SIGINT를 별도 종료 스레드에서 처리
     sigset_t signals;
@@ -736,6 +929,10 @@ int main(int argc, char **argv)
     // 종료 관리 스레드 생성
     Pthread_create(&shutdown_tid, NULL,
                    shutdown_thread, NULL);
+
+    //시장 시뮬레이션 스레드 생성                
+    Pthread_create(&market_tid, NULL,
+               market_thread, NULL);               
 
     // 거래 처리 스레드 생성
     for (int i = 0; i < NTHREADS; i++) {
