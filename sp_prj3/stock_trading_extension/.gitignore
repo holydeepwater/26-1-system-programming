@@ -27,3 +27,9 @@ data/backtest/
 
 # Performance analysis results
 data/analytics/
+
+# Benchmark results
+data/benchmark/
+
+# Portfolio analysis results
+data/portfolio/
