@@ -36,3 +36,9 @@ data/portfolio/
 
 # Strategy analysis output
 data/strategies/
+
+# React build and local test artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
