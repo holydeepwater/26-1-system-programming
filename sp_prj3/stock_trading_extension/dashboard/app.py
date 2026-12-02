@@ -15,6 +15,7 @@ from portfolio_pages import (
     render_portfolio_optimization
 )
 
+from validation_page import render_validation
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = BASE_DIR / "data"
@@ -1153,6 +1154,7 @@ def main():
             "Risk Analytics",
             "Portfolio Analysis",
             "Portfolio Optimization",
+            "Strategy Validation",
             "Trading Terminal"
         ]
     )
@@ -1180,9 +1182,11 @@ def main():
     elif page == "Portfolio Optimization":
         render_portfolio_optimization()
 
+    elif page == "Strategy Validation":
+        render_validation()
+
     elif page == "Trading Terminal":
         trading_terminal()
-
 
 if __name__ == "__main__":
     main()
