@@ -20,6 +20,8 @@ from validation_page import render_validation
 from screener_page import render_screener
 
 from strategy_builder_page import render_strategy_builder
+from research_page import render_custom_research, render_parameter_search, render_library
+from paper_page import render_paper
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = BASE_DIR / "data"
@@ -37,20 +39,20 @@ st.set_page_config(
 
 
 STRATEGY_NAMES = {
-    "buy_hold": "Buy & Hold",
-    "equal_weight": "Equal Weight",
-    "momentum": "Momentum",
-    "60_40": "60/40 Portfolio",
-    "benchmark": "SPY Benchmark"
+    "buy_hold": "매수 후 보유",
+    "equal_weight": "동일 비중",
+    "momentum": "모멘텀",
+    "60_40": "주식·채권 60/40",
+    "benchmark": "SPY 비교 지수"
 }
 
 
 STRATEGY_COLORS = {
-    "Buy & Hold": "#64748b",
-    "Equal Weight": "#0891b2",
-    "Momentum": "#2563eb",
-    "60/40 Portfolio": "#16a34a",
-    "SPY Benchmark": "#d97706"
+    "매수 후 보유": "#64748b",
+    "동일 비중": "#0891b2",
+    "모멘텀": "#2563eb",
+    "주식·채권 60/40": "#16a34a",
+    "SPY 비교 지수": "#d97706"
 }
 
 
@@ -58,11 +60,10 @@ def load_csv(path):
 
     if not path.exists():
 
-        st.error(f"File not found: {path.name}")
+        st.error(f"파일 없음: {path.name}")
 
         st.info(
-            "Run the data collection, backtest "
-            "or analysis scripts first."
+            "먼저 데이터 수집, 백테스트 또는 분석 스크립트를 실행하세요."
         )
 
         st.stop()
@@ -98,17 +99,17 @@ def display_chart(fig):
 
 def market_overview():
 
-    st.header("Market Overview")
+    st.header("시장 현황")
 
     source = st.radio(
-        "Data Source",
-        ["Historical Data", "Sample Data"],
+        "데이터",
+        ["과거 데이터", "가상 데이터"],
         horizontal=True
     )
 
     folder = (
         "processed"
-        if source == "Historical Data"
+        if source == "과거 데이터"
         else "sample"
     )
 
@@ -116,12 +117,12 @@ def market_overview():
         DATA_DIR / folder / "market_data.csv"
     )
 
-    if source == "Sample Data":
-        st.warning("Synthetic data for testing only.")
+    if source == "가상 데이터":
+        st.warning("가상 테스트 데이터입니다.")
 
     tickers = sorted(df["ticker"].unique())
 
-    ticker = st.selectbox("Select Asset", tickers)
+    ticker = st.selectbox("종목 선택", tickers)
 
     asset = df[
         df["ticker"] == ticker
@@ -131,7 +132,7 @@ def market_overview():
     max_date = asset["date"].max().date()
 
     date_range = st.date_input(
-        "Date Range",
+        "분석 기간",
         value=(min_date, max_date),
         min_value=min_date,
         max_value=max_date
@@ -148,7 +149,7 @@ def market_overview():
     ]
 
     if asset.empty:
-        st.warning("No market data in this period.")
+        st.warning("해당 기간 데이터가 없습니다.")
         return
 
     latest = asset.iloc[-1]
@@ -161,27 +162,27 @@ def market_overview():
     c1, c2, c3, c4 = st.columns(4)
 
     c1.metric(
-        "Last Historical Close",
+        "최근 종가",
         f"${latest['close']:,.2f}"
     )
 
     c2.metric(
-        "Period Return",
+        "기간 수익률",
         f"{period_return:.2%}"
     )
 
     c3.metric(
-        "Average Daily Volume",
+        "일평균 거래량",
         f"{asset['volume'].mean():,.0f}"
     )
 
     c4.metric(
-        "Trading Days",
+        "거래일 수",
         len(asset)
     )
 
     st.caption(
-        f"Last observation: {latest['date'].date()}"
+        f"마지막 관측일: {latest['date'].date()}"
     )
 
     # Candlestick and volume chart
@@ -210,7 +211,7 @@ def market_overview():
         go.Bar(
             x=asset["date"],
             y=asset["volume"],
-            name="Volume",
+            name="거래량",
             marker_color="#64748b"
         ),
         row=2,
@@ -218,7 +219,7 @@ def market_overview():
     )
 
     fig.update_layout(
-        title=f"{ticker} Price & Volume",
+        title=f"{ticker} 가격 및 거래량",
         height=600,
         xaxis_rangeslider_visible=False
     )
@@ -230,7 +231,7 @@ def market_overview():
 
     display_chart(fig)
 
-    st.subheader("Adjusted Close")
+    st.subheader("수정 종가")
 
     fig = px.line(
         asset,
@@ -238,13 +239,13 @@ def market_overview():
         y="adj_close",
         labels={
             "date": "Date",
-            "adj_close": "Adjusted Price (USD)"
+            "adj_close": "수정주가 ($)"
         }
     )
 
     display_chart(fig)
 
-    st.subheader("Historical Data")
+    st.subheader("과거 데이터")
 
     st.dataframe(
         asset.sort_values(
@@ -256,7 +257,7 @@ def market_overview():
 
 def strategy_performance():
 
-    st.header("Strategy Performance")
+    st.header("기본 전략 비교")
 
     history = load_csv(
         DATA_DIR / "backtest"
@@ -269,7 +270,7 @@ def strategy_performance():
     )
 
     st.caption(
-        f"Backtest period: "
+        f"백테스트 기간: "
         f"{history['date'].min().date()} ~ "
         f"{history['date'].max().date()}"
     )
@@ -279,13 +280,13 @@ def strategy_performance():
     )
 
     selected = st.multiselect(
-        "Select Strategies",
+        "비교할 전략",
         strategies,
         default=strategies
     )
 
     if not selected:
-        st.warning("Select at least one strategy.")
+        st.warning("하나 이상의 전략을 선택하세요.")
         return
 
     filtered = history[
@@ -303,21 +304,21 @@ def strategy_performance():
     c1, c2, c3 = st.columns(3)
 
     c1.metric(
-        "Highest Return Strategy",
+        "최고 수익 전략",
         best["strategy"]
     )
 
     c2.metric(
-        "Final Equity",
+        "최종 평가금액",
         f"${best['final_equity']:,.2f}"
     )
 
     c3.metric(
-        "Total Return",
+        "누적 수익률",
         f"{best['total_return']:.2%}"
     )
 
-    st.subheader("Cumulative Returns")
+    st.subheader("누적 수익률")
 
     fig = px.line(
         filtered,
@@ -327,7 +328,7 @@ def strategy_performance():
         color_discrete_map=STRATEGY_COLORS,
         labels={
             "date": "Date",
-            "cumulative_return": "Return"
+            "cumulative_return": "수익률"
         }
     )
 
@@ -335,7 +336,7 @@ def strategy_performance():
 
     display_chart(fig)
 
-    st.subheader("Portfolio Equity")
+    st.subheader("자산 평가금액")
 
     fig = px.line(
         filtered,
@@ -349,7 +350,7 @@ def strategy_performance():
 
     display_chart(fig)
 
-    st.subheader("Transaction Costs")
+    st.subheader("거래비용")
 
     fig = px.bar(
         selected_summary,
@@ -361,7 +362,7 @@ def strategy_performance():
 
     display_chart(fig)
 
-    st.subheader("Strategy Summary")
+    st.subheader("전략 요약")
 
     table = selected_summary.copy()
 
@@ -388,7 +389,7 @@ def strategy_performance():
     )
 
     st.download_button(
-        "Download Backtest Results",
+        "백테스트 결과 다운로드",
         filtered.to_csv(index=False),
         file_name="portfolio_history.csv",
         mime="text/csv"
@@ -396,7 +397,7 @@ def strategy_performance():
 
 def risk_analytics():
 
-    st.header("Risk & Performance Analytics")
+    st.header("위험 및 성과 분석")
 
     metrics = load_csv(
         DATA_DIR / "analytics"
@@ -409,7 +410,7 @@ def risk_analytics():
     )
 
     strategy = st.selectbox(
-        "Select Strategy",
+        "전략 선택",
         metrics["strategy"].tolist()
     )
 
@@ -420,48 +421,48 @@ def risk_analytics():
     c1, c2, c3, c4 = st.columns(4)
 
     c1.metric(
-        "CAGR",
+        "연환산 수익률",
         f"{row['cagr']:.2%}"
     )
 
     c2.metric(
-        "Annualized Volatility",
+        "연환산 변동성",
         f"{row['annualized_volatility']:.2%}"
     )
 
     c3.metric(
-        "Sharpe Ratio",
+        "샤프 비율",
         f"{row['sharpe_ratio']:.3f}"
     )
 
     c4.metric(
-        "Max Drawdown",
+        "최대 낙폭",
         f"{row['max_drawdown']:.2%}"
     )
 
     c5, c6, c7, c8 = st.columns(4)
 
     c5.metric(
-        "Sortino Ratio",
+        "소르티노 비율",
         f"{row['sortino_ratio']:.3f}"
     )
 
     c6.metric(
-        "Alpha",
+        "알파",
         f"{row['alpha']:.2%}"
     )
 
     c7.metric(
-        "Beta",
+        "베타",
         f"{row['beta']:.3f}"
     )
 
     c8.metric(
-        "Information Ratio",
+        "정보 비율",
         f"{row['information_ratio']:.3f}"
     )
 
-    st.subheader("Risk-Return Comparison")
+    st.subheader("위험 대비 수익 비교")
 
     fig = px.scatter(
         metrics,
@@ -476,8 +477,8 @@ def risk_analytics():
             "beta"
         ],
         labels={
-            "annualized_volatility": "Annualized Risk",
-            "cagr": "Annualized Return"
+            "annualized_volatility": "연환산 위험",
+            "cagr": "연환산 수익률"
         }
     )
 
@@ -491,7 +492,7 @@ def risk_analytics():
 
     display_chart(fig)
 
-    st.subheader("Drawdown Comparison")
+    st.subheader("최대 낙폭 비교")
 
     fig = px.line(
         drawdown,
@@ -505,7 +506,7 @@ def risk_analytics():
 
     display_chart(fig)
 
-    st.subheader(f"{strategy} Drawdown")
+    st.subheader(f"{strategy} 낙폭")
 
     selected_dd = drawdown[
         drawdown["strategy"] == strategy
@@ -522,7 +523,7 @@ def risk_analytics():
 
     display_chart(fig)
 
-    st.subheader("Sharpe Ratio Comparison")
+    st.subheader("샤프 비율 비교")
 
     fig = px.bar(
         metrics.sort_values(
@@ -536,7 +537,7 @@ def risk_analytics():
 
     display_chart(fig)
 
-    st.subheader("Performance Metrics")
+    st.subheader("성과 지표")
 
     table = metrics.copy()
 
@@ -567,7 +568,7 @@ def risk_analytics():
     )
 
     st.download_button(
-        "Download Performance Metrics",
+        "성과 지표 다운로드",
         metrics.to_csv(index=False),
         file_name="performance_metrics.csv",
         mime="text/csv"
@@ -575,16 +576,14 @@ def risk_analytics():
 
 def trading_terminal():
 
-    st.header("Trading Terminal")
+    st.header("수동 모의 거래")
 
     st.warning(
-        "Local paper trading only. "
-        "Prices and cash are integer USD cents. "
-        "Do not use real account information."
+        "로컬 모의 거래 전용입니다. 가격 및 예수금 단위는 미국 센트입니다."
     )
 
     port = st.number_input(
-        "Server Port",
+        "서버 포트",
         min_value=1024,
         max_value=65535,
         value=8081,
@@ -592,7 +591,7 @@ def trading_terminal():
     )
 
     username = st.text_input(
-        "Account ID",
+        "계좌 ID",
         value="dashboard_user",
         max_chars=31
     )
@@ -636,7 +635,7 @@ def trading_terminal():
 
     with c1:
 
-        if st.button("Register Account"):
+        if st.button("계좌 등록"):
 
             if username and all(
                 c.isascii()
@@ -652,11 +651,11 @@ def trading_terminal():
                 )
 
             else:
-                st.error("Invalid account ID")
+                st.error("계좌 ID 형식 오류")
 
     with c2:
 
-        if st.button("Check Connection"):
+        if st.button("연결 확인"):
 
             st.code(
                 request(
@@ -667,15 +666,15 @@ def trading_terminal():
 
     st.divider()
 
-    st.subheader("Account Information")
+    st.subheader("계좌 정보")
 
     c1, c2, c3, c4 = st.columns(4)
 
     commands = [
-        ("Balance", "balance"),
-        ("Portfolio", "portfolio"),
-        ("Orders", "orders"),
-        ("History", "history")
+        ("예수금", "balance"),
+        ("보유 종목", "portfolio"),
+        ("주문", "orders"),
+        ("거래 이력", "history")
     ]
 
     for column, (label, command) in zip(
@@ -697,10 +696,10 @@ def trading_terminal():
 
     st.divider()
 
-    st.subheader("Market Information")
+    st.subheader("시장 정보")
 
     stock_id = st.number_input(
-        "Stock ID",
+        "종목 ID",
         min_value=1,
         max_value=10,
         value=1,
@@ -709,13 +708,13 @@ def trading_terminal():
 
     c1, c2 = st.columns(2)
 
-    if c1.button("Market Prices"):
+    if c1.button("현재가"):
 
         st.session_state["market_response"] = (
             request("show", login=False)
         )
 
-    if c2.button("Order Book"):
+    if c2.button("호가창"):
 
         st.session_state["market_response"] = (
             request(
@@ -732,24 +731,24 @@ def trading_terminal():
 
     st.divider()
 
-    st.subheader("Cash Management")
+    st.subheader("입출금")
 
     with st.form("cash_form"):
 
         action = st.selectbox(
-            "Action",
-            ["deposit", "withdraw"]
+            "작업",
+            ["deposit", "withdraw"], format_func=lambda x: {"deposit":"입금","withdraw":"출금"}[x]
         )
 
         cash = st.number_input(
-            "Amount (USD cents)",
+            "금액 (미국 센트)",
             min_value=1,
             value=10000000,
             step=100
         )
 
         submitted = st.form_submit_button(
-            "Submit Cash Request"
+            "입출금 실행"
         )
 
         if submitted:
@@ -760,22 +759,22 @@ def trading_terminal():
 
     st.divider()
 
-    st.subheader("Order Entry")
+    st.subheader("주문 입력")
 
     with st.form("trade_form"):
 
         side = st.selectbox(
-            "Order Type",
+            "주문 유형",
             [
                 "buy",
                 "sell",
                 "limitbuy",
                 "limitsell"
-            ]
+            ], format_func=lambda x: {"buy":"즉시 매수","sell":"즉시 매도","limitbuy":"지정가 매수","limitsell":"지정가 매도"}[x]
         )
 
         order_stock = st.number_input(
-            "Order Stock ID",
+            "주문 종목 ID",
             min_value=1,
             max_value=10,
             value=1,
@@ -783,7 +782,7 @@ def trading_terminal():
         )
 
         quantity = st.number_input(
-            "Quantity",
+            "수량",
             min_value=1,
             max_value=1000000,
             value=1,
@@ -791,7 +790,7 @@ def trading_terminal():
         )
 
         price = st.number_input(
-            "Limit Price (USD cents)",
+            "지정가 (미국 센트)",
             min_value=1,
             max_value=2147483647,
             value=10000,
@@ -799,12 +798,11 @@ def trading_terminal():
         )
 
         st.caption(
-            "Limit price is ignored "
-            "for immediate buy/sell orders."
+            "시장가 모의 주문에는 지정가가 적용되지 않습니다."
         )
 
         submitted = st.form_submit_button(
-            "Submit Order"
+            "주문 실행"
         )
 
         if submitted:
@@ -825,14 +823,14 @@ def trading_terminal():
 
             st.code(request(command))
 
-    st.subheader("Cancel Order")
+    st.subheader("주문 취소")
 
     with st.form("cancel_form"):
 
-        order_id = st.text_input("Order ID")
+        order_id = st.text_input("주문 ID")
 
         submitted = st.form_submit_button(
-            "Cancel Order"
+            "주문 취소"
         )
 
         if submitted:
@@ -850,48 +848,42 @@ def trading_terminal():
                 )
 
             else:
-                st.error("Invalid order ID")
+                st.error("주문 ID 오류")
 
 def main():
-
-    st.sidebar.title("Quant Trading & Analytics")
-    groups = {
-        "1. Discover": ["Market Overview", "Stock Screener"],
-        "2. Build": ["Strategy Builder"],
-        "3. Validate": ["Strategy Performance", "Strategy Validation", "Risk Analytics"],
-        "4. Allocate": ["Portfolio Analysis", "Portfolio Optimization"],
-        "5. Paper Trade": ["Trading Terminal"],
+    pages = {
+        "시장 탐색": {"market": ("시장 현황", market_overview), "screener": ("종목 검색", render_screener)},
+        "전략 설계": {"builder": ("전략 만들기", render_strategy_builder), "library": ("전략 보관함", render_library)},
+        "성과 검증": {"backtest": ("내 전략 검증", render_custom_research), "optimize": ("파라미터 최적화", render_parameter_search),
+                     "baseline": ("기본 전략 비교", strategy_performance), "validation": ("자산배분 표본 외 검증", render_validation),
+                     "risk": ("기본 전략 위험 분석", risk_analytics)},
+        "자산배분": {"portfolio": ("포트폴리오 분석", render_portfolio_analysis), "allocation": ("비중 최적화", render_portfolio_optimization)},
+        "모의 투자": {"paper": ("전략 모의 투자", render_paper), "terminal": ("수동 거래", trading_terminal)}
     }
-    group = st.sidebar.radio("Workflow", list(groups), key="workflow_group")
-    page = st.sidebar.radio("Page", groups[group], key="workflow_" + group)
-    st.sidebar.divider()
-    st.sidebar.caption("Research and paper trading only")
-    if page == "Market Overview":
-        market_overview()
+    target = st.session_state.pop("next_page", None)
+    if target:
+        for group, children in pages.items():
+            if target in children:
+                st.session_state["nav_group"] = group
+                st.session_state["nav_page_"+group] = target
+                break
+    with st.sidebar:
+        st.markdown("## QUANT LAB")
+        st.caption("투자 전략 연구 및 모의 운용")
+        group = st.radio("투자 과정", list(pages), key="nav_group")
+        choices = pages[group]
+        page = st.radio("기능", list(choices), format_func=lambda k: choices[k][0],
+                        key="nav_page_"+group)
+        st.divider()
+        current = st.session_state.get("current_strategy")
+        st.caption("현재 선택 전략")
+        st.write(current["name"] if current else "선택되지 않음")
+        st.caption("미국 주식 · ETF / USD / 모의 거래 전용")
+    if page != "paper":
+        st.session_state["paper_armed"] = False
+    st.caption("퀀트 투자 연구실  /  " + group + "  /  " + choices[page][0])
+    choices[page][1]()
 
-    elif page == "Stock Screener":
-        render_screener()
-    
-    elif page == "Strategy Builder":
-        render_strategy_builder()   
-
-    elif page == "Strategy Performance":
-        strategy_performance()
-
-    elif page == "Risk Analytics":
-        risk_analytics()
-
-    elif page == "Portfolio Analysis":
-        render_portfolio_analysis()
-
-    elif page == "Portfolio Optimization":
-        render_portfolio_optimization()
-
-    elif page == "Strategy Validation":
-        render_validation()
-
-    elif page == "Trading Terminal":
-        trading_terminal()
 
 if __name__ == "__main__":
     main()
