@@ -157,8 +157,8 @@ def show_stock_chart(df, ticker, as_of):
         vertical_spacing=0.04,
         row_heights=[0.6, 0.2, 0.2],
         subplot_titles=[
-            "Adjusted Price & Moving Averages",
-            "Volume",
+            "수정주가 및 이동평균",
+            "거래량",
             "RSI"
         ]
     )
@@ -167,7 +167,7 @@ def show_stock_chart(df, ticker, as_of):
         go.Scatter(
             x=history["date"],
             y=history["adj_close"],
-            name="Adjusted Close",
+            name="수정 종가",
             line=dict(width=2)
         ),
         row=1, col=1
@@ -188,7 +188,7 @@ def show_stock_chart(df, ticker, as_of):
         go.Bar(
             x=history["date"],
             y=history["volume"],
-            name="Volume"
+            name="거래량"
         ),
         row=2, col=1
     )
@@ -235,7 +235,7 @@ def show_stock_chart(df, ticker, as_of):
 
 def render_screener():
 
-    st.header("Stock Screener")
+    st.header("종목 검색")
 
     st.caption(
         "원하는 투자 조건을 설정하고 "
@@ -245,6 +245,7 @@ def render_screener():
     source = st.radio(
         "데이터",
         ["Historical Data", "Sample Data"],
+        format_func=lambda x: {"Historical Data":"과거 데이터","Sample Data":"가상 데이터"}[x],
         horizontal=True,
         key="sc_source"
     )
@@ -257,7 +258,7 @@ def render_screener():
 
     if not path.exists():
 
-        st.error(f"Data not found: {path}")
+        st.error(f"데이터 파일 없음: {path}")
         return
 
     try:
@@ -328,92 +329,96 @@ def render_screener():
             dict(c) for c in PRESETS[preset]
         ]
 
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-
-        field = st.selectbox(
-            "투자 지표",
-            list(INDICATORS),
-            format_func=format_field,
-            key="sc_field"
-        )
-
-    with col2:
-
-        allowed_ops = (
-            ["==", "!="]
-            if field in BOOLEAN_FIELDS
-            else list(OPERATORS)
-        )
-
-        op = st.selectbox(
-            "비교 조건",
-            allowed_ops,
-            key=f"sc_operator_{field}"
-        )
-
-    with col3:
-
-        if field in BOOLEAN_FIELDS:
-
-            value = st.selectbox(
-                "신호",
-                [1, 0],
-                format_func=lambda x: (
-                    "발생" if x == 1 else "미발생"
-                ),
-                key=f"sc_value_{field}"
+    editor, active = st.columns([3,2])
+    with editor:
+        col1, col2, col3 = st.columns(3)
+    
+        with col1:
+    
+            field = st.selectbox(
+                "투자 지표",
+                list(INDICATORS),
+                format_func=format_field,
+                key="sc_field"
             )
-
-        else:
-
-            value = st.number_input(
-                "기준값",
-                value=0.0,
-                step=0.1,
-                key=f"sc_value_{field}"
+    
+        with col2:
+    
+            allowed_ops = (
+                ["==", "!="]
+                if field in BOOLEAN_FIELDS
+                else list(OPERATORS)
             )
-
-    if st.button("조건 추가"):
-
-        st.session_state["sc_conditions"].append({
-            "field": field,
-            "operator": op,
-            "value": value
-        })
-
-    conditions = st.session_state["sc_conditions"]
-
-    if conditions:
-
-        for i, condition in enumerate(conditions):
-
-            c1, c2 = st.columns([5, 1])
-
-            c1.write(
-                f"{i + 1}. "
-                + format_condition(condition)
+    
+            op = st.selectbox(
+                "비교 조건",
+                allowed_ops,
+                key=f"sc_operator_{field}"
             )
-
-            if c2.button(
-                "삭제",
-                key=f"sc_delete_{i}"
-            ):
-
-                conditions.pop(i)
+    
+        with col3:
+    
+            if field in BOOLEAN_FIELDS:
+    
+                value = st.selectbox(
+                    "신호",
+                    [1, 0],
+                    format_func=lambda x: (
+                        "발생" if x == 1 else "미발생"
+                    ),
+                    key=f"sc_value_{field}"
+                )
+    
+            else:
+    
+                value = st.number_input(
+                    "기준값",
+                    value=0.0,
+                    step=0.1,
+                    key=f"sc_value_{field}"
+                )
+    
+        if st.button("조건 추가"):
+    
+            st.session_state["sc_conditions"].append({
+                "field": field,
+                "operator": op,
+                "value": value
+            })
+    with active:
+        with st.container(border=True):
+            st.markdown("**추가한 조건**")
+            conditions = st.session_state["sc_conditions"]
+        
+            if conditions:
+        
+                for i, condition in enumerate(conditions):
+        
+                    c1, c2 = st.columns([5, 1])
+        
+                    c1.write(
+                        f"{i + 1}. "
+                        + format_condition(condition)
+                    )
+        
+                    if c2.button(
+                        "삭제",
+                        key=f"sc_delete_{i}"
+                    ):
+        
+                        conditions.pop(i)
+                        st.rerun()
+        
+            else:
+        
+                st.info(
+                    "조건이 없으면 전체 투자 대상에서 검색합니다."
+                )
+        
+            if st.button("모든 조건 초기화"):
+        
+                st.session_state["sc_conditions"] = []
                 st.rerun()
-
-    else:
-
-        st.info(
-            "조건이 없으면 전체 투자 대상에서 검색합니다."
-        )
-
-    if st.button("모든 조건 초기화"):
-
-        st.session_state["sc_conditions"] = []
-        st.rerun()
 
     logic = st.radio(
         "조건 결합 방식",
@@ -481,6 +486,22 @@ def render_screener():
 
         st.warning("투자 대상 종목을 선택하세요.")
         return
+
+    from copy import deepcopy
+    st.session_state["screener_config"] = deepcopy(config)
+
+    def use_conditions():
+        from strategy_builder import create_strategy
+        from research_page import activate, navigate
+        strategy = create_strategy(universe)
+        strategy.update(entry_conditions=deepcopy(conditions), entry_logic=logic,
+                        sort_by=sort_by, ascending=ascending,
+                        max_positions=min(int(top_n),len(universe)))
+        activate(strategy, source, edit=True)
+        navigate("builder")
+
+    st.button("이 조건으로 전략 만들기", type="primary", on_click=use_conditions,
+              use_container_width=True)
 
     try:
 
