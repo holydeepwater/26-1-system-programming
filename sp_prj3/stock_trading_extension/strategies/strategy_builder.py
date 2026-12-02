@@ -15,20 +15,20 @@ from screener import (
 
 
 ALLOCATION_METHODS = {
-    "equal_weight": "Equal Weight",
-    "minimum_variance": "Minimum Variance",
-    "maximum_sharpe": "Maximum Sharpe",
-    "risk_parity": "Risk Parity"
+    "equal_weight": "동일 비중",
+    "minimum_variance": "최소 분산",
+    "maximum_sharpe": "최대 샤프",
+    "risk_parity": "위험 균등"
 }
 
 
 REBALANCING_OPTIONS = {
-    1: "Daily",
-    5: "Weekly",
-    21: "Monthly",
-    63: "Quarterly",
-    126: "Semiannually",
-    252: "Annually"
+    1: "매일",
+    5: "매주",
+    21: "매월",
+    63: "분기별",
+    126: "반기별",
+    252: "연간"
 }
 
 
@@ -43,7 +43,7 @@ def create_strategy(universe=None):
 
     return {
         "schema_version": 1,
-        "name": "My Strategy",
+        "name": "내 전략",
         "description": "",
         "universe": list(
             DEFAULT_TICKERS
@@ -56,7 +56,7 @@ def create_strategy(universe=None):
         "exit_logic": "AND",
         "sort_by": "return_60",
         "ascending": False,
-        "max_positions": 3,
+        "max_positions": min(3, len(DEFAULT_TICKERS if universe is None else universe)),
         "allocation_method": "equal_weight",
         "max_weight": 0.5,
         "cash_reserve": 0.1,
