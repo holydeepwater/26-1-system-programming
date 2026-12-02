@@ -1,0 +1,1 @@
+module.exports = { content: ["./index.html", "./src/**/*.{ts,tsx}"], theme: { extend: { colors: { background: "hsl(var(--background))", foreground: "hsl(var(--foreground))", primary: "hsl(var(--primary))", border: "hsl(var(--border))", muted: "hsl(var(--muted))" }, borderRadius: { lg: "var(--radius)" } } }, plugins: [] };
