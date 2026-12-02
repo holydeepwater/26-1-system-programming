@@ -17,6 +17,10 @@ from portfolio_pages import (
 
 from validation_page import render_validation
 
+from screener_page import render_screener
+
+from strategy_builder_page import render_strategy_builder
+
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = BASE_DIR / "data"
 
@@ -1150,6 +1154,8 @@ def main():
         "Navigation",
         [
             "Market Overview",
+            "Stock Screener",
+            "Strategy Builder",
             "Strategy Performance",
             "Risk Analytics",
             "Portfolio Analysis",
@@ -1169,6 +1175,12 @@ def main():
 
     if page == "Market Overview":
         market_overview()
+
+    elif page == "Stock Screener":
+        render_screener()
+    
+    elif page == "Strategy Builder":
+        render_strategy_builder()   
 
     elif page == "Strategy Performance":
         strategy_performance()
