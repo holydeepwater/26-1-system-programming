@@ -33,3 +33,6 @@ data/benchmark/
 
 # Portfolio analysis results
 data/portfolio/
+
+# Strategy analysis output
+data/strategies/
