@@ -107,6 +107,9 @@ def handle(action, b):
         symbols = pd.read_csv(ROOT/"data/symbols.csv")
         return {"sources":sources,"strategy":create_strategy(),"indicators":INDICATORS,
                 "boolean_fields":sorted(BOOLEAN_FIELDS),"methods":ALLOCATION_METHODS,"symbols":symbols}
+    if action == "validate_strategy":
+        config(b)
+        return {"valid":True}
     if action == "market":
         df=dataset(b["source"])
         ticker=b["ticker"]
