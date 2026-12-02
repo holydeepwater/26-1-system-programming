@@ -69,94 +69,98 @@ def condition_editor(title, state_key, prefix):
 
     st.subheader(title)
 
-    c1, c2, c3 = st.columns(3)
-
-    with c1:
-
-        field = st.selectbox(
-            "Indicator",
-            list(INDICATORS),
-            format_func=format_field,
-            key=f"{prefix}_field"
-        )
-
-    with c2:
-
-        allowed = (
-            ["==", "!="]
-            if field in BOOLEAN_FIELDS
-            else list(OPERATORS)
-        )
-
-        op = st.selectbox(
-            "Operator",
-            allowed,
-            key=f"{prefix}_operator_{field}"
-        )
-
-    with c3:
-
-        if field in BOOLEAN_FIELDS:
-
-            value = st.selectbox(
-                "Value",
-                [1, 0],
-                format_func=lambda x: (
-                    "True" if x == 1 else "False"
-                ),
-                key=f"{prefix}_value_{field}"
+    editor, summary = st.columns([3, 2])
+    with editor:
+        c1, c2, c3 = st.columns(3)
+    
+        with c1:
+    
+            field = st.selectbox(
+                "Indicator",
+                list(INDICATORS),
+                format_func=format_field,
+                key=f"{prefix}_field"
             )
-
-        else:
-
-            value = st.number_input(
-                "Threshold",
-                value=0.0,
-                step=0.1,
-                key=f"{prefix}_value_{field}"
+    
+        with c2:
+    
+            allowed = (
+                ["==", "!="]
+                if field in BOOLEAN_FIELDS
+                else list(OPERATORS)
             )
-
-    if st.button(
-        "Add Condition",
-        key=f"{prefix}_add"
-    ):
-
-        st.session_state[state_key].append({
-            "field": field,
-            "operator": op,
-            "value": value
-        })
-
-    conditions = st.session_state[state_key]
-
-    if not conditions:
-
-        st.caption("No conditions defined.")
-
-    for i, condition in enumerate(conditions):
-
-        left, right = st.columns([5, 1])
-
-        left.write(
-            f"{i + 1}. "
-            + format_condition(condition)
-        )
-
-        if right.button(
-            "Remove",
-            key=f"{prefix}_remove_{i}"
+    
+            op = st.selectbox(
+                "Operator",
+                allowed,
+                key=f"{prefix}_operator_{field}"
+            )
+    
+        with c3:
+    
+            if field in BOOLEAN_FIELDS:
+    
+                value = st.selectbox(
+                    "Value",
+                    [1, 0],
+                    format_func=lambda x: (
+                        "True" if x == 1 else "False"
+                    ),
+                    key=f"{prefix}_value_{field}"
+                )
+    
+            else:
+    
+                value = st.number_input(
+                    "Threshold",
+                    value=0.0,
+                    step=0.1,
+                    key=f"{prefix}_value_{field}"
+                )
+    
+        if st.button(
+            "Add Condition",
+            key=f"{prefix}_add"
         ):
-
-            conditions.pop(i)
-            st.rerun()
-
-    if st.button(
-        "Clear Conditions",
-        key=f"{prefix}_clear"
-    ):
-
-        st.session_state[state_key] = []
-        st.rerun()
+    
+            st.session_state[state_key].append({
+                "field": field,
+                "operator": op,
+                "value": value
+            })
+    with summary:
+        with st.container(border=True):
+            st.markdown("**Active conditions**")
+            conditions = st.session_state[state_key]
+        
+            if not conditions:
+        
+                st.caption("No conditions defined.")
+        
+            for i, condition in enumerate(conditions):
+        
+                left, right = st.columns([5, 1])
+        
+                left.write(
+                    f"{i + 1}. "
+                    + format_condition(condition)
+                )
+        
+                if right.button(
+                    "Remove",
+                    key=f"{prefix}_remove_{i}"
+                ):
+        
+                    conditions.pop(i)
+                    st.rerun()
+        
+            if st.button(
+                "Clear Conditions",
+                key=f"{prefix}_clear"
+            ):
+        
+                st.session_state[state_key] = []
+                st.rerun()
 
     return deepcopy(
         st.session_state[state_key]
@@ -406,6 +410,7 @@ def render_strategy_builder():
         key=f"{prefix}_description"
     )
 
+    st.button("Select all assets", key=f"{prefix}_all", on_click=lambda: st.session_state.update({f"{prefix}_universe": list(available)}))
     universe = st.multiselect(
         "Investment Universe",
         available,
