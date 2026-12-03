@@ -95,6 +95,7 @@ function Builder({meta,s,set,go,source,setSource}:Common){
  return <>
   <Heading title="전략 설계 및 백테스트" description="조건을 수정하고 같은 화면에서 투자 성과와 위험을 확인합니다."><Button variant="outline" onClick={()=>go("library")}>전략 보관함</Button></Heading>
   <div className="lab-workbench">
+   <div className="lab-controls">
    <section className="lab-editor" aria-label="전략 설정">
     <div className="lab-editor-header"><div><h2>전략 설정</h2><p className="muted">{s.name||"이름 없는 전략"}</p></div><span className="status">{s.entry_conditions.length+s.exit_conditions.length}개 조건</span></div>
     <div className="lab-editor-body stack">
@@ -130,16 +131,23 @@ function Builder({meta,s,set,go,source,setSource}:Common){
      {section==="allocation"&&<Card title="04 종목 선정 및 자산배분"><div className="stack"><div className="grid2">{(["entry_logic","exit_logic"] as const).map(k=><Field key={k} label={k==="entry_logic"?"매수 조건 결합":"매도 조건 결합"}><select value={s[k]} onChange={e=>set({...s,[k]:e.target.value})}><option value="AND">모두 충족</option><option value="OR">하나 이상 충족</option></select></Field>)}</div><Ranking {...{meta,s,set}}/><Field label="비중 결정 방식"><select value={s.allocation_method} onChange={e=>set({...s,allocation_method:e.target.value})}>{Object.entries(meta.methods).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></Field><div className="grid3">{n("max_weight","종목당 최대 비중 (%)",100,0.01,.1)}{n("cash_reserve","최소 현금 비중 (%)",100,0,.1)}{n("optimization_lookback","최적화 학습 기간 (일)",1,3)}</div></div></Card>}
      {section==="risk"&&<Card title="05 위험 관리 및 재선정"><div className="grid2">{(["stop_loss","take_profit"] as const).map(k=><Field key={k} label={k==="stop_loss"?"손절률 (%) · 비워두면 미적용":"익절률 (%) · 비워두면 미적용"}><input type="number" min=".01" step=".1" value={s[k]==null?"":s[k]!*100} onChange={e=>set({...s,[k]:e.target.value===""?null:Number(e.target.value)/100})}/></Field>)}{n("rebalance_days","재선정 주기 (거래일)",1,1)}{n("risk_free_rate","무위험 수익률 (%)",100,0,.1)}</div></Card>}
      <details className="lab-details"><summary>전체 전략 요약</summary><Summary {...{meta,s,set}}/></details>
-     <Card title="백테스트 설정"><Period meta={meta} source={source} setSource={changeSource} settings={settings} setSettings={setSettings}/></Card>
-     {source==="sample"&&<Notice kind="warn">가상 데이터입니다. 장기 지표는 이력이 부족할 수 있습니다.</Notice>}
+    </div>
+    <div className="lab-editor-footer stack">
      <div className="inline"><Button variant="outline" disabled={saveReq.busy} onClick={()=>saveReq.run("save",{strategy:s})}>전략 저장</Button><Download data={s} name="strategy.json"/></div>
      <Status req={saveReq}/>{saveReq.data&&<Notice kind="success">전략 보관함에 저장했습니다.</Notice>}
     </div>
-    <div className="lab-editor-footer">
-     <Button className="w-full" size="lg" disabled={running} onClick={executeBacktest}>{running?"백테스트 실행 중…":run?"백테스트 다시 실행":"백테스트 실행"} <ArrowRight size={16}/></Button>
-     <p className="muted">현재 설정을 기준으로 실행합니다.</p>
-    </div>
    </section>
+   <section className="lab-backtest-settings" aria-label="백테스트 설정">
+    <Card title="백테스트 설정" description="전략을 검증할 데이터와 실행 환경을 지정하세요.">
+     <div className="stack">
+      <Period meta={meta} source={source} setSource={changeSource} settings={settings} setSettings={setSettings}/>
+      {source==="sample"&&<Notice kind="warn">가상 데이터입니다. 장기 지표는 이력이 부족할 수 있습니다.</Notice>}
+      <Button className="w-full" size="lg" disabled={running} onClick={executeBacktest}>{running?"백테스트 실행 중…":run?"백테스트 다시 실행":"백테스트 실행"} <ArrowRight size={16}/></Button>
+      <p className="muted">위 전략과 백테스트 설정을 기준으로 실행합니다.</p>
+     </div>
+    </Card>
+   </section>
+   </div>
    <section className="lab-results stack" aria-label="백테스트 결과">
     <div className="lab-result-header"><div><h2>백테스트 결과</h2><p className="muted">{run?run.strategy.name+" · "+run.settings.start+" ~ "+run.settings.end:"전략 설정 후 실행하세요."}</p></div>{run&&<span className="status">{stale?"이전 결과":"실행 완료"}</span>}</div>
     {running&&<Notice>백테스트를 실행하고 있습니다. 기존 결과는 유지됩니다.</Notice>}
