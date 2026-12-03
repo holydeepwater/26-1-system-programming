@@ -37,3 +37,14 @@
 .lab-empty-icon{background:#eaf1fc;color:#214c87;border-radius:14px;padding:18px}
 @media(max-width:1120px){.lab-workbench{grid-template-columns:minmax(0,1fr)}.lab-editor{position:static;max-height:none}.lab-editor-body{overflow:visible}.lab-editor-body .lab-tabs{position:static;grid-template-columns:repeat(4,minmax(0,1fr))}.lab-results .grid4{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:760px){.lab-editor-body .lab-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.lab-results .grid4,.lab-results .grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.lab-results .chart{height:260px}.lab-results .metric-value{font-size:22px}.lab-workbench{gap:14px}}
+
+/* Keep strategy definition and simulation inputs in separate sibling cards. */
+.lab-controls{display:flex;flex-direction:column;gap:16px;min-width:0;position:sticky;top:16px}
+.lab-controls .lab-editor{position:static;max-height:clamp(330px,calc(100dvh - 350px),600px)}
+.lab-controls .lab-editor-footer{gap:8px}
+.lab-backtest-settings{min-width:0}
+.lab-backtest-settings .grid4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.lab-backtest-settings .muted:last-child{margin:0;text-align:center;font-size:11px}
+.lab-controls .lab-editor-body .lab-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-height:850px){.lab-controls{position:static}}
+@media(max-width:1120px){.lab-controls{position:static}.lab-controls .lab-editor{max-height:none}.lab-controls .lab-editor-body{overflow:visible}}
