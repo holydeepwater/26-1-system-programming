@@ -48,3 +48,8 @@
 .lab-controls .lab-editor-body .lab-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-height:850px){.lab-controls{position:static}}
 @media(max-width:1120px){.lab-controls{position:static}.lab-controls .lab-editor{max-height:none}.lab-controls .lab-editor-body{overflow:visible}}
+
+/* Ensure readable CTA text on the white market hero button. */
+.hero button{background:#fff;color:#172b4d;border-color:#dbe3ed}
+.hero button:hover{background:#eaf1fc;color:#172b4d}
+.hero button:focus-visible{outline:2px solid #93c5fd;outline-offset:3px}
