@@ -72,7 +72,7 @@ function Screen(props:Common){
 function Builder({meta,s,set,go,source,setSource}:Common){
  const saveReq=useRequest<Row>();
  const n=(key:keyof Strategy,label:string,scale=1,min=0,step=1)=><Field label={label}><input type="number" min={min} step={step} value={Number(s[key])*scale} onChange={e=>set({...s,[key]:Number(e.target.value)/scale})}/></Field>;
- const [section,setSection]=useState<"rules"|"basic"|"allocation"|"risk">("rules");
+ const [section,setSection]=useState<"rules"|"basic"|"allocation"|"risk">("basic");
  const [settings,setSettings]=useState(()=>initialSettings(meta,source));
  const [run,setRun]=useState<{result:Row;strategy:Strategy;source:string;settings:Settings}|null>(null);
  const [previous,setPrevious]=useState<{result:Row;strategy:Strategy;source:string;settings:Settings}|null>(null);
@@ -98,7 +98,26 @@ function Builder({meta,s,set,go,source,setSource}:Common){
    <section className="lab-editor" aria-label="전략 설정">
     <div className="lab-editor-header"><div><h2>전략 설정</h2><p className="muted">{s.name||"이름 없는 전략"}</p></div><span className="status">{s.entry_conditions.length+s.exit_conditions.length}개 조건</span></div>
     <div className="lab-editor-body stack">
-     <div className="tabs lab-tabs">{([["rules","매매 조건"],["basic","기본 정보"],["allocation","투자 비중"],["risk","위험 관리"]] as const).map(([key,label])=><button type="button" key={key} className={"tab "+(section===key?"active":"")} aria-pressed={section===key} onClick={()=>setSection(key)}>{label}</button>)}</div>
+        <p className="muted">
+          1단계부터 순서대로 전략을 설정하세요.
+        </p>
+        
+     <div className="tabs lab-tabs">{([
+  ["basic","1. 기본정보"],
+  ["rules","2. 매매 조건"],
+  ["allocation","3. 투자 비중"],
+  ["risk","4. 위험 관리"],
+] as const).map(([key,label]) => (
+  <button
+    type="button"
+    key={key}
+    className={"tab "+(section===key?"active":"")}
+    aria-pressed={section===key}
+    onClick={()=>setSection(key)}
+  >
+    {label}
+  </button>
+))}</div>
      {section==="rules"&&<>
        <Rules meta={meta} rules={s.entry_conditions} onChange={r=>set({...s,entry_conditions:r})} title="02 매수 조건"/>
        <RuleList meta={meta} rules={s.entry_conditions} onChange={r=>set({...s,entry_conditions:r})}/>
