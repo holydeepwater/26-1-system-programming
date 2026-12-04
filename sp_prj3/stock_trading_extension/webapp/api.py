@@ -28,6 +28,7 @@ from run_walk_forward import compare_models
 from latest_market import refresh_history, fetch_quotes, check_quotes
 from paper_strategy import preview, execute, read_state, login, sync_prices
 from trading_client import TradingClient
+from symbol_registry import symbols as registered_symbols, lookup as lookup_symbol, register as register_symbol, historical as registered_history, files as registered_files, common_prices
 
 DATA = {
     "historical": ROOT / "data/processed/market_data.csv",
@@ -61,14 +62,15 @@ def clean(obj):
 
 @lru_cache(maxsize=4)
 def read_indicators(path, stamp):
-    return calculate_indicators(pd.read_csv(path, parse_dates=["date"]))
+    return calculate_indicators(registered_history(path) if Path(path)==DATA["historical"] else pd.read_csv(path, parse_dates=["date"]))
 
 
 def dataset(source):
     path = DATA[source]
     if not path.exists():
         raise ValueError("데이터가 없습니다. 시세 갱신 또는 기존 데이터 수집을 실행하세요.")
-    return read_indicators(str(path), path.stat().st_mtime_ns)
+    stamp = (path.stat().st_mtime_ns, tuple((f.name,f.stat().st_mtime_ns) for f in registered_files()) if source=="historical" else ())
+    return read_indicators(str(path), stamp)
 
 
 def config(body):
@@ -98,13 +100,21 @@ def ensure_quotes():
 
 def handle(action, b):
     global QUOTES, HISTORY
+    if action == "symbol_lookup":
+        return lookup_symbol(b["ticker"])
+    if action == "symbol_register":
+        with LOCK:
+            result=register_symbol(b["ticker"],b["start"])
+            QUOTES=HISTORY=None
+            read_indicators.cache_clear()
+            return result
     if action == "meta":
         sources = {}
         for k,path in DATA.items():
             if path.exists():
-                df = pd.read_csv(path,usecols=["date","ticker"])
-                sources[k] = {"start":df.date.min(),"end":df.date.max(),"tickers":sorted(df.ticker.unique())}
-        symbols = pd.read_csv(ROOT/"data/symbols.csv")
+                df = registered_history(path)[["date","ticker"]] if k=="historical" else pd.read_csv(path,usecols=["date","ticker"])
+                sources[k] = {"start":str(df.date.min())[:10],"end":str(df.date.max())[:10],"tickers":sorted(df.ticker.unique()),"coverage":{t:{"start":str(g.date.min())[:10],"end":str(g.date.max())[:10]} for t,g in df.groupby("ticker")}}
+        symbols = registered_symbols()
         return {"sources":sources,"strategy":create_strategy(),"indicators":INDICATORS,
                 "boolean_fields":sorted(BOOLEAN_FIELDS),"methods":ALLOCATION_METHODS,"symbols":symbols}
     if action == "validate_strategy":
@@ -115,9 +125,9 @@ def handle(action, b):
         ticker=b["ticker"]
         series=df[df.ticker==ticker].tail(252)
         if series.empty:raise ValueError("해당 종목 데이터 없음")
-        latest=df[df.date==df.date.max()][["ticker","close","return_1","return_20","return_60","rsi_14"]]
+        latest=df.sort_values("date").groupby("ticker").tail(1)[["ticker","date","close","return_1","return_20","return_60","rsi_14"]]
         return {"history":series[["date","close","adj_close","volume","sma_20","sma_60"]],
-                "snapshot":latest,"date":df.date.max()}
+                "snapshot":latest,"date":series.date.max()}
     if action == "screen":
         df=dataset(b["source"])
         c=config(b)
@@ -146,7 +156,7 @@ def handle(action, b):
         df=dataset(b["source"])
         c=config(b)
         start,end,capital,fee=settings(b)
-        prices=df.pivot(index="date",columns="ticker",values="adj_close").sort_index().loc[start:end,c["universe"]].dropna()
+        prices=common_prices(df,c["universe"],end).loc[start:end]
         if len(prices)<3:raise ValueError("데이터 부족")
         method=b.get("method","equal_weight")
         if method=="custom":
@@ -164,7 +174,7 @@ def handle(action, b):
         c=config(b)
         start,end,capital,fee=settings(b)
         required=list(dict.fromkeys(c["universe"]+["SPY"]))
-        prices=df.pivot(index="date",columns="ticker",values="adj_close").sort_index().loc[start:end,required].dropna()
+        prices=common_prices(df,required,end).loc[start:end]
         return compare_models(prices,c["universe"],mode=b["mode"],lookback=int(b["lookback"]),
                               rebalance_days=c["rebalance_days"],initial_cash=capital,risk_free_rate=c["risk_free_rate"],
                               max_weight=float(b["cap"]),fee_rate=fee,test_start=b["split"])
