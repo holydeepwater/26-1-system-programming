@@ -771,6 +771,25 @@ void stock_handle(int connfd)
             }
         }
 
+        // Explicit registration in a stopped, local paper market.
+        // Never replace an existing stock or alter account balances.
+        else if (strcmp(cmd, "addstock") == 0 &&
+                 arg1 && arg2 && arg3 && !arg4) {
+            long long id, quantity, price;
+            if (current == NULL || market_running ||
+                !parse_positive(arg1, &id) ||
+                !parse_positive(arg2, &quantity) ||
+                !parse_positive(arg3, &price) ||
+                id > 100 || quantity > 1000000 || price > INT_MAX) {
+                strcpy(res, "[ERROR] Login, stopped market and valid stock required\n");
+            } else if (find_node(root, (int)id) != NULL) {
+                strcpy(res, "[addstock] exists\n");
+            } else {
+                root = insert_node(root, (int)id, (int)quantity, (int)price);
+                strcpy(res, "[addstock] success\n");
+            }
+        }
+
         // 수동 주가 변경
         else if (strcmp(cmd, "setprice") == 0 &&
                 arg1 && arg2 && !arg3) {
