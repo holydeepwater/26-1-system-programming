@@ -32,7 +32,7 @@ from symbol_registry import symbols as registered_symbols, lookup as lookup_symb
 
 DATA = {
     "historical": ROOT / "data/processed/market_data.csv",
-    "sample": ROOT / "data/sample/market_data.csv",
+    "sample": (ROOT / "data/processed/demo_market_data.csv" if (ROOT / "data/processed/demo_market_data.csv").is_file() else ROOT / "data/sample/market_data.csv"),
     "latest": ROOT / "data/processed/latest_market_data.csv",
 }
 LOCK = RLock()

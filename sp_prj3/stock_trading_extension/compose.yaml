@@ -1,0 +1,15 @@
+services:
+  quant:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - market_data:/app/data/processed
+      - strategies:/app/data/strategies
+      - paper_state:/app/runtime
+    init: true
+    stop_grace_period: 30s
+volumes:
+  market_data:
+  strategies:
+  paper_state:
