@@ -16,6 +16,7 @@ from strategy_builder import validate_strategy, strategy_to_json
 from custom_backtest import decision
 from latest_market import refresh_history, fetch_quotes, check_quotes, NY
 from trading_client import TradingClient
+from symbol_registry import symbols as registered_symbols, common_prices
 
 STATE = ROOT / "runtime" / "paper_automation"
 
@@ -76,14 +77,17 @@ def plan_orders(client, account, config, history, quotes, last_rebalance):
     login(client, account)
     df = calculate_indicators(history)
     date = df.date.max()
-    check_quotes(quotes, date)
     tickers = config["universe"]
-    prices = df.pivot(index="date", columns="ticker", values="adj_close").sort_index()
-    prices = prices[tickers]
-    if prices.isna().any().any():
-        raise ValueError("전략 종목 거래일 불일치")
+    quotes = quotes[quotes.ticker.isin(tickers)].copy()
+    if set(quotes.ticker)!=set(tickers):
+        raise ValueError("전략 종목 시세가 누락되었습니다.")
+    check_quotes(quotes, date)
+    prices = common_prices(df,tickers,date)
+    for sid in quotes.stock_id:
+        if not client.command(f"price {int(sid)}").startswith("Stock "):
+            raise ValueError("전략 종목을 모의 서버에 먼저 등록하세요.")
     snap = df[(df.date == date) & df.ticker.isin(tickers)].copy()
-    cash, positions, raw_basis = read_account(client, quotes)
+    cash, positions, raw_basis = read_account(client, registered_symbols())
     if set(positions) - set(tickers):
         raise ValueError("전략에 포함되지 않은 보유 종목이 있습니다. 별도 계좌를 사용하세요.")
     quote = quotes.set_index("ticker").price_cents.to_dict()
@@ -163,6 +167,7 @@ def execute(port, account, config, history, quotes, approved=None):
                           last_signal=plan["signal_date"], orders=plan["orders"], replies=[])
             write(record)
             try:
+                quotes = quotes[quotes.ticker.isin(config["universe"])].copy()
                 check_quotes(quotes, plan["signal_date"])
                 sync_prices(client,quotes)
                 for order in plan["orders"]:
