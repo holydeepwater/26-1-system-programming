@@ -137,6 +137,16 @@ def handle(action, b):
                 if reply not in ("[addstock] success","[addstock] exists"):
                     raise ValueError(reply+" / 최신 C 서버를 make로 다시 빌드했는지 확인하세요.")
                 return {"status":"enabled","ticker":ticker,"stock_id":sid,"price_cents":cents}
+    if action == "framework_status":
+        from webapp.frameworks import status
+        return status()
+    if action == "framework_run":
+        from webapp.frameworks import run_framework
+        if b["source"] not in ("historical","latest"):
+            raise ValueError("실제 과거 데이터 필요")
+        with LOCK:
+            df=dataset(b["source"])
+        return run_framework(b["kind"],df,b)
     if action == "ai_research":
         from ai_research import run_research
         if b["source"] not in ("historical","latest"):
