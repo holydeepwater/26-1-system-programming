@@ -66,11 +66,16 @@ def run_custom_backtest(df, config, start, end, initial_cash=100000., fee_rate=.
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"])
     tickers = config["universe"]
-    all_prices = df.pivot(index="date", columns="ticker", values="adj_close").sort_index()
+    all_prices = df[df.ticker.isin(tickers + ["SPY"])].pivot(index="date", columns="ticker", values="adj_close").sort_index()
     if not set(tickers).issubset(all_prices.columns) or "SPY" not in all_prices:
         raise ValueError("Missing strategy or SPY data")
     selected = list(dict.fromkeys(tickers + ["SPY"]))
     common = all_prices[selected].loc[:pd.Timestamp(end)]
+    # Permit different listing dates, but require a complete common calendar.
+    first_valid = [common[t].first_valid_index() for t in selected]
+    if any(d is None for d in first_valid):
+        raise ValueError("선택 기간에 데이터가 없는 종목이 있습니다.")
+    common = common.loc[max(first_valid):]
     # Fail rather than silently skip a missing trading day.
     if common.isna().any().any():
         raise ValueError("Incomplete common trading calendar")
@@ -80,7 +85,7 @@ def run_custom_backtest(df, config, start, end, initial_cash=100000., fee_rate=.
     dates = prices.index
     first = dates.searchsorted(pd.Timestamp(start))
     if first < 1 or len(dates) - first < 2:
-        raise ValueError("Need a prior signal day and at least two execution days")
+        raise ValueError("공통 데이터 시작일 이후로 검증 시작일을 조정하세요. 직전 신호일과 최소 2거래일이 필요합니다.")
     snapshots = {d: g.reset_index(drop=True) for d, g in
                  df[df.ticker.isin(tickers)].groupby("date")}
     shares = np.zeros(len(tickers))
