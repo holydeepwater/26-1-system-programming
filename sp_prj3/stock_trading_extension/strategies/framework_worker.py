@@ -76,8 +76,34 @@ def qlib_run(df,b,work):
             scores.append(dict(date=day,rank_ic=g.prediction.rank().corr(g.actual_return.rank()),rmse=float(np.sqrt(((g.prediction-g.actual_return)**2).mean()))))
     return dict(framework="Microsoft Qlib",factor_count=len(names),factor_names=names,forecasts=outputs,windows=windows,scores=scores,importance=[dict(feature=n,importance=float(v)) for n,v in sorted(zip(names,np.mean(importance,axis=0)),key=lambda x:-x[1])],factor_sample=factors.tail(10)[["date","ticker"]+names[:8]].to_dict("records"))
 
+def load_finrl_environment():
+    """Load the installed official FinRL environment without finrl.__init__.
+
+    The stock environment is standalone; the package initializer imports
+    unrelated broker and market-data integrations with conflicting dependencies.
+    """
+    from importlib.metadata import distribution
+    from importlib.util import spec_from_file_location, module_from_spec
+    dist = distribution("finrl")
+    source = Path(dist.locate_file("finrl/meta/env_stock_trading/env_stocktrading.py"))
+    if not source.is_file():
+        raise ImportError("FinRL StockTradingEnv source not found: " + str(source))
+    name = "_quant_lab_finrl_stocktrading"
+    spec = spec_from_file_location(name, source)
+    if spec is None or spec.loader is None:
+        raise ImportError("Cannot load official FinRL stock environment")
+    module = module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(name, None)
+        raise
+    return module.StockTradingEnv
+
+
 def finrl_run(df,b,work):
-    from finrl.meta.env_stock_trading.env_stocktrading import StockTradingEnv
+    StockTradingEnv = load_finrl_environment()
     from stable_baselines3 import PPO,SAC
     import torch
     torch.set_num_threads(2)
