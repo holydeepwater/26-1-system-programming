@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QUANT LAB | Research Demo</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f9;color:#172b4d;font:15px system-ui,sans-serif}header{background:#14243e;color:white;padding:24px max(5vw,20px)}header h1{margin:4px 0;font-size:28px}header p{color:#dbeafe;margin:6px 0}main{max-width:1100px;margin:auto;padding:24px}.notice{padding:12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;color:#9a3412}.grid{display:grid;grid-template-columns:1fr 2fr;gap:16px;margin:18px 0}.card{background:white;border:1px solid #dbe3ee;border-radius:12px;padding:20px}h2{font-size:18px;margin:0 0 16px}label{display:block;margin:12px 0}input,select,button{font:inherit;padding:9px;border:1px solid #cbd5e1;border-radius:6px}input[type=number],select{display:block;width:100%;margin-top:5px}button{background:#172b4d;color:white;width:100%;cursor:pointer}button:focus,input:focus{outline:2px solid #2563eb}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.metrics div{background:#f1f5f9;padding:12px;border-radius:6px}.metrics strong{display:block;font-size:22px;margin-top:5px}svg{width:100%;height:auto;margin:12px 0}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:right;padding:8px;border-bottom:1px solid #e2e8f0}th:first-child,td:first-child{text-align:left}small{color:#64748b}a{color:#1d4ed8}footer{margin-top:20px}@media(max-width:720px){.grid{grid-template-columns:1fr}.metrics strong{font-size:18px}}</style></head>
+<body><header><small style="color:#bfdbfe">QUANTITATIVE FINANCE · INTERACTIVE DEMO</small><h1>QUANT LAB</h1><p>투자 전략 설정 및 백테스트 체험</p></header><main>
+<div class="notice"><b>가상 데이터 전용 브라우저 데모.</b> 실제 시세, 기존 Python/C 엔진, AI 모델, 계좌 및 주문 기능은 연결하지 않습니다. 아래 수치는 실제 투자 성과가 아닙니다.</div>
+<div class="grid"><section class="card"><h2>01 전략 설정</h2><form id="form"><label>모멘텀 관측 기간<select id="look"><option>20</option><option selected>60</option><option>120</option></select></label><label>최소 모멘텀 (%)<input id="threshold" type="number" min="-50" max="100" step="1" value="0" required></label><label>최대 보유 종목 수<select id="top"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>8</option></select></label><label>리밸런싱 주기 (거래일)<select id="rebalance"><option>5</option><option selected>21</option><option>63</option></select></label><label>편도 거래비용 (%)<input id="fee" type="number" value="0.1" min="0" max="2" step=".05" required></label><button>백테스트 실행</button></form><p><small>초기 자산 $100,000 · 동일 비중 · 공매도 없음 · 현금 보유 가능. 신호는 전일 종가로 계산하고 다음 종가에 체결.</small></p></section>
+<section class="card"><h2>02 성과 검증</h2><div class="metrics"><div>전략 수익률<strong id="ret">—</strong></div><div>가상 비교지수<strong id="bench">—</strong></div><div>최대 낙폭<strong id="mdd">—</strong></div></div><svg id="chart" viewBox="0 0 650 260" role="img" aria-label="전략과 가상 비교지수의 자산 추이"></svg><p><small>파란색: 전략 · 회색: 가상 비교지수</small></p><h2>최근 리밸런싱 기록</h2><table><thead><tr><th>가상 거래일</th><th>선정 종목</th><th>거래비용</th></tr></thead><tbody id="trades"></tbody></table></section></div>
+<section class="card"><h2>03 전체 연구 플랫폼</h2><p>로컬 버전: React + Python + C 거래 서버, LightGBM / Ridge, Microsoft Qlib, FinRL, HRP 및 Walk-Forward 검증.</p><a href="https://github.com/holydeepwater/26-1-system-programming/tree/stock-extension/sp_prj3/stock_trading_extension">GitHub 소스 및 설치 가이드</a></section><footer><small>Research only · seeded synthetic prices · no investment recommendation</small></footer></main>
+<script>
+"use strict";
+const names=["AAPL","MSFT","NVDA","AMZN","GOOGL","JPM","XOM","JNJ"];
+let seed=42;function u(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return(seed+.5)/4294967296}
+function normal(){return Math.sqrt(-2*Math.log(u()))*Math.cos(2*Math.PI*u())}
+const prices=[],benchmark=[];let p=names.map((_,i)=>100+i*10),sp=100;
+for(let d=0;d<750;d++){const m=.0003+.009*normal();p=p.map((v,i)=>v*Math.exp(.0001+i*.00003+.65*m+.009*normal()));sp*=Math.exp(m);prices.push(p.slice());benchmark.push(sp)}
+const pct=x=>(100*x).toFixed(2)+"%";const dollar=x=>"$"+x.toLocaleString("en-US",{maximumFractionDigits:2});
+function run(){
+const look=Number(document.getElementById("look").value),threshold=Number(document.getElementById("threshold").value)/100,top=Number(document.getElementById("top").value),interval=Number(document.getElementById("rebalance").value),fee=Number(document.getElementById("fee").value)/100;
+let cash=100000,shares=names.map(()=>0),h=[cash],b=[cash],logs=[],start=150;
+for(let d=start;d<prices.length;d++){
+let px=prices[d],v=shares.map((s,i)=>s*px[i]),equity=cash+v.reduce((a,c)=>a+c,0);
+if((d-start)%interval===0){const selected=names.map((_,i)=>({i,r:prices[d-1][i]/prices[d-1-look][i]-1})).filter(x=>x.r>=threshold).sort((a,b)=>b.r-a.r||a.i-b.i).slice(0,top).map(x=>x.i);
+const weights=names.map((_,i)=>selected.includes(i)?1/selected.length:0);
+let lo=0,hi=equity;
+for(let j=0;j<55;j++){const mid=(lo+hi)/2;const cost=fee*v.reduce((a,x,i)=>a+Math.abs(weights[i]*mid-x),0);if(mid+cost>equity)hi=mid;else lo=mid}
+const net=lo,cost=equity-net;shares=weights.map((w,i)=>w*net/px[i]);cash=net*(1-weights.reduce((a,x)=>a+x,0));equity=net;logs.push([d,selected.map(i=>names[i]).join(", ")||"현금",dollar(cost)])}
+h.push(equity);b.push(100000/(1+fee)*benchmark[d]/benchmark[start]);
+}
+let peak=h[0],dd=0;for(const v of h){peak=Math.max(peak,v);dd=Math.min(dd,v/peak-1)}
+document.getElementById("ret").textContent=pct(h.at(-1)/h[0]-1);document.getElementById("bench").textContent=pct(b.at(-1)/b[0]-1);document.getElementById("mdd").textContent=pct(dd);
+const all=h.concat(b),min=Math.min(...all)*.98,max=Math.max(...all)*1.02,x=i=>55+i*575/(h.length-1),y=v=>225-(v-min)*195/(max-min);
+const line=(a,c)=>'<polyline fill="none" stroke="'+c+'" stroke-width="2" points="'+a.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join(' ')+'"/>';
+let grid='';for(let i=0;i<5;i++){const v=min+(max-min)*i/4;grid+='<line x1="55" y1="'+y(v)+'" x2="630" y2="'+y(v)+'" stroke="#e2e8f0"/><text x="50" y="'+(y(v)+4)+'" text-anchor="end" font-size="10" fill="#64748b">'+Math.round(v/1000)+'k</text>'}
+document.getElementById("chart").innerHTML=grid+line(b,"#94a3b8")+line(h,"#2563eb")+'<text x="55" y="250" font-size="11" fill="#64748b">검증 시작</text><text x="630" y="250" text-anchor="end" font-size="11" fill="#64748b">검증 종료</text>';
+const table=document.getElementById("trades");table.replaceChildren();for(const row of logs.slice(-5).reverse()){const tr=table.insertRow();for(const val of row)tr.insertCell().textContent=val}
+}
+document.getElementById("form").addEventListener("submit",e=>{e.preventDefault();run()});run();
+</script></body></html>
