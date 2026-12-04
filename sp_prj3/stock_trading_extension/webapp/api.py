@@ -108,6 +108,35 @@ def handle(action, b):
             QUOTES=HISTORY=None
             read_indicators.cache_clear()
             return result
+    if action == "symbol_paper_enable":
+        if b.get("confirmed") is not True:
+            raise ValueError("전용 모의 서버 사용을 확인하세요.")
+        port,username=account(b)
+        ticker=str(b["ticker"]).strip().upper()
+        with LOCK:
+            table=registered_symbols()
+            match=table[table.ticker==ticker]
+            if match.empty:raise ValueError("먼저 종목을 등록하세요.")
+            sid=int(match.iloc[0].stock_id)
+            with TradingClient(port=port) as client:
+                login(client,username)
+                existing=client.command(f"price {sid}")
+                if existing.startswith(f"Stock {sid} | Price: "):
+                    return {"status":"exists","ticker":ticker,"stock_id":sid}
+                if existing!="[ERROR] Stock not found":
+                    raise ValueError(existing)
+                if client.command("market status")!="Market: STOPPED":
+                    raise ValueError("서버의 시장 시뮬레이션을 먼저 정지하세요.")
+                from download_market_data import download_stock, clean_data
+                from datetime import timedelta, datetime
+                from latest_market import NY
+                today=datetime.now(NY).date()
+                bars=clean_data(download_stock(ticker,(today-timedelta(days=14)).isoformat(),today.isoformat()),sid,ticker)
+                cents=int(bars.price_cents.iloc[-1])
+                reply=client.command(f"addstock {sid} 100000 {cents}")
+                if reply not in ("[addstock] success","[addstock] exists"):
+                    raise ValueError(reply+" / 최신 C 서버를 make로 다시 빌드했는지 확인하세요.")
+                return {"status":"enabled","ticker":ticker,"stock_id":sid,"price_cents":cents}
     if action == "meta":
         sources = {}
         for k,path in DATA.items():
@@ -191,10 +220,12 @@ def handle(action, b):
             h,q=ensure_quotes()
             if action=="sync":
                 if b.get("confirmed") is not True:raise ValueError("전용 모의 서버 확인 필요")
-                check_quotes(q,h.date.max())
                 with TradingClient(port=port) as client:
                     login(client,username)
-                    sync_prices(client,q)
+                    available=q[q.stock_id.map(lambda sid:client.command(f"price {int(sid)}").startswith(f"Stock {int(sid)} | Price: "))].copy()
+                    if available.empty:raise ValueError("모의 서버에 등록된 종목이 없습니다.")
+                    check_quotes(available,h.date.max())
+                    sync_prices(client,available)
                 return {"synced":True}
             if action=="preview":return preview(port,username,config(b),h,q)
             if b.get("confirmed") is not True:raise ValueError("전용 모의 계좌 확인 필요")
