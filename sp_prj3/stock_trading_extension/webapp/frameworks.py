@@ -11,7 +11,7 @@ ENVS=Path.home()/"venvs"
 RUNTIME=ROOT/"runtime"/"framework_research"
 
 def status():
-    return {k:(ENVS/("quant_"+k)/"bin"/("rdagent" if k=="rdagent" else "python")).is_file() for k in ("qlib","finrl","rdagent")}
+    return {k:(ENVS/("quant_"+k)/"bin"/"python").is_file() for k in ("qlib","finrl")}
 
 def run_framework(kind,df,b):
     from symbol_registry import common_prices
@@ -40,13 +40,3 @@ def run_framework(kind,df,b):
         except subprocess.TimeoutExpired as exc:
             raise ValueError("연구 실행 제한 시간 초과") from exc
         return json.loads((work/"result.json").read_text())
-
-def rdagent_report():
-    # Read only explicitly exported text log; never execute arbitrary agent-generated files.
-    path=RUNTIME/"rdagent"/"run.log"
-    if not path.is_file():return {"available":False,"log":"","artifacts":[]}
-    with path.open("rb") as f:
-        f.seek(max(0,path.stat().st_size-24000));log=f.read().decode("utf-8",errors="replace")
-    import re
-    log=re.sub(r"(?i)(?:sk-[A-Za-z0-9_-]{12,}|(?:api[_ -]?key|authorization)\s*[:=]\s*\S+)","[REDACTED]",log)
-    return {"available":True,"log":log,"artifacts":["run.log"],"modified":path.stat().st_mtime}
