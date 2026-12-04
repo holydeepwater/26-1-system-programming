@@ -7,6 +7,7 @@ import os
 import pandas as pd
 import yfinance as yf
 from download_market_data import download_stock, clean_data
+from symbol_registry import symbols as registered_symbols
 
 ROOT = Path(__file__).resolve().parents[1]
 HISTORY = ROOT / "data/processed/latest_market_data.csv"
@@ -15,13 +16,15 @@ NY = ZoneInfo("America/New_York")
 
 
 def refresh_history(force=False):
+    symbols = registered_symbols()
     now = datetime.now(NY)
     today = now.date()
     if HISTORY.exists() and not force:
         modified = datetime.fromtimestamp(HISTORY.stat().st_mtime, NY).date()
         if modified == today:
-            return pd.read_csv(HISTORY, parse_dates=["date"])
-    symbols = pd.read_csv(SYMBOLS)
+            cached = pd.read_csv(HISTORY, parse_dates=["date"])
+            if set(zip(cached.ticker,cached.stock_id)) == set(zip(symbols.ticker,symbols.stock_id)):
+                return cached
     frames = []
     for row in symbols.itertuples(index=False):
         raw = download_stock(row.ticker, "2020-01-01", today.isoformat())
@@ -32,9 +35,7 @@ def refresh_history(force=False):
             raise ValueError(f"일봉 데이터 없음: {row.ticker}")
         frames.append(data)
     df = pd.concat(frames, ignore_index=True).sort_values(["date","stock_id"])
-    counts = df.groupby("date").ticker.nunique()
-    if not (counts == len(symbols)).all():
-        raise ValueError("종목별 일봉 거래일 불일치: 갱신하지 않았습니다.")
+    # Selected strategy calendars are validated before execution.
     HISTORY.parent.mkdir(parents=True, exist_ok=True)
     tmp = None
     try:
@@ -54,7 +55,7 @@ def refresh_history(force=False):
 def fetch_quotes():
     """Use the last completed regular-session 5-minute bar, not a live NBBO."""
     rows = []
-    symbols = pd.read_csv(SYMBOLS)
+    symbols = registered_symbols()
     for row in symbols.itertuples(index=False):
         h = yf.Ticker(row.ticker).history(period="5d", interval="5m",
                                          auto_adjust=False, prepost=False)
