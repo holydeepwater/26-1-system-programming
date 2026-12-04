@@ -137,6 +137,17 @@ def handle(action, b):
                 if reply not in ("[addstock] success","[addstock] exists"):
                     raise ValueError(reply+" / 최신 C 서버를 make로 다시 빌드했는지 확인하세요.")
                 return {"status":"enabled","ticker":ticker,"stock_id":sid,"price_cents":cents}
+    if action == "ai_research":
+        from ai_research import run_research
+        if b["source"] not in ("historical","latest"):
+            raise ValueError("AI 연구에는 충분한 실제 과거 데이터가 필요합니다.")
+        with LOCK:
+            df=dataset(b["source"])
+        return run_research(df,b["tickers"],b["start"],b["end"],
+            model=b.get("model","lightgbm"),allocation=b.get("allocation","equal_weight"),
+            lookback=int(b.get("lookback",252)),horizon=int(b.get("horizon",21)),
+            top_n=int(b.get("top_n",3)),capital=float(b.get("capital",100000)),
+            fee=float(b.get("fee",.001)),reserve=float(b.get("reserve",.1)),cap=float(b.get("cap",.4)))
     if action == "meta":
         sources = {}
         for k,path in DATA.items():
